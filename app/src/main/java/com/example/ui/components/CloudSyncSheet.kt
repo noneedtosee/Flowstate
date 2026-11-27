@@ -1,0 +1,617 @@
+package com.example.ui.components
+
+import android.content.Context
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import com.example.R
+import com.example.cloud.CloudBackupRepository
+import com.example.cloud.CloudRestorePayload
+import com.example.model.DailyDeviceScreenTimeEntry
+import com.example.model.DistractingAppDailyUsage
+import com.example.model.FocusProgressState
+import com.example.model.FocusTimerHistoryEntry
+import com.example.model.Routine
+import com.example.model.WeeklyScreenTimeGoal
+import com.example.model.formatSummaryMinutes
+import com.example.ui.theme.AccentTeal
+import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.EditorialSans
+import com.example.ui.theme.MonoBorderHairline
+import com.example.ui.theme.MonoBorderStrong
+import com.example.ui.theme.MonoMuted
+import com.example.ui.theme.MonoOffWhite
+import com.example.ui.theme.MonoPureBlack
+import com.example.ui.theme.MonoPureWhite
+import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoSurface
+import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.PrecisionMono
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+private const val AUTH_TAG = "Auth"
+
+fun currentFirebaseUserOrNull(context: Context): FirebaseUser? {
+    return try {
+        if (FirebaseApp.getApps(context).isEmpty()) return null
+        FirebaseAuth.getInstance().currentUser
+    } catch (_: Exception) {
+        null
+    }
+}
+
+suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
+    return try {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        val webClientId = context.getString(R.string.default_web_client_id).trim()
+        if (webClientId.isEmpty()) {
+            return Result.failure(IllegalStateException("Google Sign-In configuration missing."))
+        }
+
+        val googleIdOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        val credentialManager = CredentialManager.create(context)
+        val result = credentialManager.getCredential(
+            request = request,
+            context = context
+        )
+        val credential = result.credential
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+            val firebaseCredential = GoogleAuthProvider.getCredential(
+                googleIdTokenCredential.idToken,
+                null
+            )
+            val authResult = FirebaseAuth.getInstance()
+                .signInWithCredential(firebaseCredential)
+                .await()
+            val signedInUser = authResult.user
+                ?: return Result.failure(IllegalStateException("Signed-in Google user unavailable."))
+            Result.success(signedInUser)
+        } else {
+            Result.failure(IllegalStateException("Unsupported credential type returned."))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Log.w(AUTH_TAG, "Google sign-in cancelled by user", e)
+        Result.failure(e)
+    } catch (e: GetCredentialException) {
+        Log.e(AUTH_TAG, "Credential Manager error during Google sign-in", e)
+        Result.failure(e)
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.e(AUTH_TAG, "Unexpected error during Google sign-in", e)
+        Result.failure(e)
+    }
+}
+
+suspend fun signOutWithCredentialClear(context: Context) {
+    withContext(NonCancellable) {
+        try {
+            CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+        } catch (e: Exception) {
+            Log.w(AUTH_TAG, "Unable to clear Credential Manager state", e)
+        }
+        try {
+            if (FirebaseApp.getApps(context).isNotEmpty()) {
+                FirebaseAuth.getInstance().signOut()
+            }
+        } catch (e: Exception) {
+            Log.w(AUTH_TAG, "Unable to sign out of Firebase Auth", e)
+        }
+    }
+}
+
+@Composable
+fun GoogleSignInButton(
+    onSignedIn: (FirebaseUser) -> Unit,
+    onError: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "SIGN IN WITH GOOGLE"
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(false) }
+
+    Button(
+        onClick = {
+            if (isLoading) return@Button
+            scope.launch {
+                isLoading = true
+                val result = performGoogleSignIn(context)
+                isLoading = false
+                result.onSuccess { user ->
+                    onSignedIn(user)
+                }.onFailure { err ->
+                    if (err !is GetCredentialCancellationException) {
+                        onError(err.localizedMessage ?: "Unable to sign in with Google on this device.")
+                    }
+                }
+            }
+        },
+        enabled = !isLoading,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AccentTeal,
+            contentColor = MonoPureBlack
+        ),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("google_sign_in_button")
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = MonoPureBlack,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "SIGNING IN...",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = PrecisionMono
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.VerifiedUser,
+                contentDescription = "Sign in with Google",
+                tint = MonoPureBlack,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = PrecisionMono
+            )
+        }
+    }
+}
+
+@Composable
+fun CloudSyncDialog(
+    weeklyGoal: WeeklyScreenTimeGoal,
+    focusProgress: FocusProgressState,
+    dailyScreenTime: List<DailyDeviceScreenTimeEntry>,
+    distractingUsage: List<DistractingAppDailyUsage>,
+    focusHistory: List<FocusTimerHistoryEntry>,
+    routines: List<Routine>,
+    onApplyRestore: (CloudRestorePayload) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cloudRepo = remember(context) { CloudBackupRepository.createOrNull(context) }
+
+    var currentUser by remember { mutableStateOf(currentFirebaseUserOrNull(context)) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isWorking by remember { mutableStateOf(false) }
+
+    DisposableEffect(context) {
+        val auth = try {
+            if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseAuth.getInstance() else null
+        } catch (_: Exception) {
+            null
+        }
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth?.addAuthStateListener(listener)
+        onDispose {
+            auth?.removeAuthStateListener(listener)
+        }
+    }
+
+    BackHandler(onBack = onDismiss)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = MonoSurface,
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, MonoBorderStrong),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .widthIn(max = 560.dp)
+                .testTag("cloud_sync_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (currentUser != null) AccentTealSoft else MonoSurfaceElevated)
+                        ) {
+                            Icon(
+                                imageVector = if (currentUser != null) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                                contentDescription = "Cloud Backup Status",
+                                tint = if (currentUser != null) AccentTeal else MonoSilver,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "HYBRID STORAGE // CLOUD SYNC",
+                                color = MonoMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = if (currentUser != null) "Cloud Backup Connected" else "Local-Only Mode Active",
+                                color = MonoPureWhite,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("cloud_sync_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close cloud sync",
+                            tint = MonoSilver
+                        )
+                    }
+                }
+
+                if (currentUser == null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MonoSurfaceElevated)
+                            .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(14.dp))
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ON-DEVICE FIRST, CLOUD OPTIONAL",
+                            color = AccentTeal,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono
+                        )
+                        Text(
+                            text = "All screen time telemetry, focus streaks, and routines stay stored locally with zero background network drain. Sign in with Google only when you want encrypted cloud backup & restore across devices.",
+                            color = MonoSilver,
+                            fontSize = 13.sp,
+                            fontFamily = EditorialSans,
+                            lineHeight = 18.sp
+                        )
+                    }
+
+                    GoogleSignInButton(
+                        onSignedIn = { user ->
+                            currentUser = user
+                            statusMessage = "Signed in as ${user.email ?: user.displayName ?: "Google User"}."
+                        },
+                        onError = { message ->
+                            statusMessage = message
+                        }
+                    )
+
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        border = BorderStroke(0.8.dp, MonoBorderStrong),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("cloud_sync_continue_offline")
+                    ) {
+                        Text(
+                            text = "CONTINUE LOCAL-ONLY",
+                            color = MonoOffWhite,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono
+                        )
+                    }
+                } else {
+                    val activeUser = currentUser!!
+                    key(activeUser.uid) {
+                        val cloudProfileFlow = remember(activeUser.uid, cloudRepo) {
+                            cloudRepo?.observeCloudProfile(activeUser.uid)
+                        }
+                        val cloudProfile by (cloudProfileFlow?.collectAsState(initial = null)
+                            ?: remember { mutableStateOf(null) })
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MonoSurfaceElevated)
+                                .border(0.8.dp, AccentTeal.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = activeUser.displayName ?: "Flowstate Account",
+                                color = MonoPureWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
+                            )
+                            Text(
+                                text = activeUser.email ?: activeUser.uid,
+                                color = MonoMuted,
+                                fontSize = 11.sp,
+                                fontFamily = PrecisionMono
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            val updatedTime = cloudProfile?.updatedAt?.toDate()?.let { date ->
+                                SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(date)
+                            } ?: "Not backed up yet"
+
+                            Text(
+                                text = "Last backup: $updatedTime",
+                                color = AccentTeal,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono
+                            )
+                            if (cloudProfile != null) {
+                                Text(
+                                    text = "Cloud goal: ${formatSummaryMinutes((cloudProfile?.weeklyBudgetMinutes ?: 1680) * 60)}/wk • ${cloudProfile?.careerPoints ?: 0} PTS",
+                                    color = MonoSilver,
+                                    fontSize = 10.sp,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (!isWorking && cloudRepo != null) {
+                                    scope.launch {
+                                        isWorking = true
+                                        statusMessage = "Backing up settings, routines, and daily history..."
+                                        val result = cloudRepo.backupUserSnapshot(
+                                            weeklyGoal = weeklyGoal,
+                                            focusProgress = focusProgress,
+                                            dailyScreenTime = dailyScreenTime,
+                                            distractingUsage = distractingUsage,
+                                            focusHistory = focusHistory,
+                                            routines = routines
+                                        )
+                                        isWorking = false
+                                        result.onSuccess { count ->
+                                            statusMessage = "Backed up $count snapshot records to Firestore."
+                                        }.onFailure { err ->
+                                            statusMessage = "Backup failed: ${err.localizedMessage ?: "Try again later"}"
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isWorking && cloudRepo != null,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentTeal,
+                                contentColor = MonoPureBlack
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_backup_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudUpload,
+                                contentDescription = "Back up to cloud",
+                                tint = MonoPureBlack,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isWorking) "SYNCING..." else "BACK UP TO CLOUD",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isWorking && cloudRepo != null) {
+                                    scope.launch {
+                                        isWorking = true
+                                        statusMessage = "Restoring cloud snapshot..."
+                                        val result = cloudRepo.restoreUserSnapshot()
+                                        isWorking = false
+                                        result.onSuccess { payload ->
+                                            onApplyRestore(payload)
+                                            statusMessage = "Restored ${payload.dailyEntries.size} daily logs and ${payload.routines.size} routines."
+                                        }.onFailure { err ->
+                                            statusMessage = "Restore failed: ${err.localizedMessage ?: "Try again later"}"
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isWorking && cloudRepo != null,
+                            border = BorderStroke(0.8.dp, MonoBorderStrong),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_restore_now_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudDownload,
+                                contentDescription = "Restore from cloud",
+                                tint = MonoPureWhite,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "RESTORE FROM CLOUD",
+                                color = MonoPureWhite,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isWorking) {
+                                    scope.launch {
+                                        isWorking = true
+                                        signOutWithCredentialClear(context)
+                                        currentUser = null
+                                        isWorking = false
+                                        statusMessage = "Signed out. Switched back to Local-Only mode."
+                                    }
+                                }
+                            },
+                            enabled = !isWorking,
+                            border = BorderStroke(0.8.dp, MonoBorderHairline),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_sign_out_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = "Sign out of cloud backup",
+                                tint = MonoSilver,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "SIGN OUT (KEEP LOCAL DATA)",
+                                color = MonoSilver,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+                    }
+                }
+
+                if (!statusMessage.isNullOrBlank()) {
+                    Surface(
+                        color = MonoSurfaceElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(0.6.dp, MonoBorderStrong),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = statusMessage.orEmpty(),
+                            color = MonoOffWhite,
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .testTag("cloud_sync_status_message")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

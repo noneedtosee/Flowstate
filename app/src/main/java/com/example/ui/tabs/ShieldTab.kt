@@ -1,0 +1,679 @@
+package com.example.ui.tabs
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.HourglassBottom
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.compat.OreoCompat
+import com.example.compat.SystemPermissionsStatus
+import com.example.model.AppItem
+import com.example.model.FocusProgressState
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentAmberSoft
+import com.example.ui.theme.AccentCoral
+import com.example.ui.theme.AccentTeal
+import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.EditorialSans
+import com.example.ui.theme.MonoBorderHairline
+import com.example.ui.theme.MonoBorderStrong
+import com.example.ui.theme.MonoDim
+import com.example.ui.theme.MonoMuted
+import com.example.ui.theme.MonoPureBlack
+import com.example.ui.theme.MonoPureWhite
+import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoSurface
+import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.PrecisionMono
+
+private enum class ShieldAppFilter(val label: String) {
+    ALL("ALL"),
+    DISTRACTING("DISTRACTING"),
+    BLOCKED("SHIELDED")
+}
+
+@Composable
+fun ShieldTab(
+    apps: List<AppItem>,
+    focusProgress: FocusProgressState,
+    permissionsStatus: SystemPermissionsStatus,
+    onToggleAppBlocked: (String) -> Unit,
+    onSimulateBlock: (AppItem) -> Unit,
+    onRefreshUsage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(ShieldAppFilter.ALL) }
+
+    val filteredApps = remember(apps, searchQuery, selectedFilter) {
+        apps.filter { app ->
+            val matchesFilter = when (selectedFilter) {
+                ShieldAppFilter.ALL -> true
+                ShieldAppFilter.DISTRACTING -> app.isDistracting
+                ShieldAppFilter.BLOCKED -> app.isBlocked
+            }
+            val matchesQuery = searchQuery.isBlank() ||
+                app.appName.contains(searchQuery.trim(), ignoreCase = true) ||
+                app.packageName.contains(searchQuery.trim(), ignoreCase = true)
+            matchesFilter && matchesQuery
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("shield_tab"),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "APP SHIELD // DEVICE APPS",
+                    color = MonoMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PrecisionMono,
+                    letterSpacing = 1.1.sp
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "App Allowances & Blocking",
+                    color = MonoPureWhite,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = EditorialSans
+                )
+            }
+
+            Surface(
+                color = MonoSurfaceElevated,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.8.dp, MonoBorderHairline),
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable { onRefreshUsage() }
+                    .testTag("shield_sync_usage_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Sync Installed Apps & Usage",
+                        tint = AccentTeal,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "SYNC APPS",
+                        color = MonoPureWhite,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono
+                    )
+                }
+            }
+        }
+
+        // System Permissions Setup Card for Real Usage, Live Shield & WhatsApp Auto-Unlock
+        if (!permissionsStatus.isFullyConfigured || !permissionsStatus.hasNotificationListenerPermission) {
+            Surface(
+                color = MonoSurfaceElevated,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(0.8.dp, AccentAmber.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shield_permissions_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentAmberSoft)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = "Permissions Needed",
+                                tint = AccentAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "PERMISSIONS FOR LIVE SHIELD & AUTO-UNLOCK",
+                            color = AccentAmber,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono
+                        )
+                    }
+
+                    Text(
+                        text = "Installed apps are read directly from your phone. Grant these permissions to enforce real-time blocking and WhatsApp Lockdown auto-unlock:",
+                        color = MonoSilver,
+                        fontSize = 12.sp,
+                        fontFamily = EditorialSans,
+                        lineHeight = 17.sp
+                    )
+
+                    PermissionActionRow(
+                        title = "Usage Access",
+                        subtitle = "Reads actual daily minutes and app open counts",
+                        isGranted = permissionsStatus.hasUsageStatsPermission,
+                        testTag = "shield_grant_usage_button",
+                        onClick = {
+                            try {
+                                context.startActivity(OreoCompat.getUsageAccessSettingsIntent())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+
+                    PermissionActionRow(
+                        title = "Display Over Apps",
+                        subtitle = "Allows focus shield & lockdown screen above other apps",
+                        isGranted = permissionsStatus.hasOverlayPermission,
+                        testTag = "shield_grant_overlay_button",
+                        onClick = {
+                            try {
+                                context.startActivity(OreoCompat.getOverlaySettingsIntent(context.packageName))
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+
+                    PermissionActionRow(
+                        title = "App Launch Detection",
+                        subtitle = "Accessibility service to detect blocked apps & alerts immediately",
+                        isGranted = permissionsStatus.isAccessibilityEnabled,
+                        testTag = "shield_grant_accessibility_button",
+                        onClick = {
+                            try {
+                                context.startActivity(OreoCompat.getAccessibilitySettingsIntent())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+
+                    PermissionActionRow(
+                        title = "WhatsApp Lockdown Auto-Unlock",
+                        subtitle = "Notification Access so incoming WhatsApp messages stop Lockdown Mode",
+                        isGranted = permissionsStatus.hasNotificationListenerPermission,
+                        testTag = "shield_grant_notification_listener_button",
+                        onClick = {
+                            try {
+                                context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = MonoSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.8.dp, MonoBorderHairline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AccentTealSoft)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.HourglassBottom,
+                            contentDescription = "Break Passes",
+                            tint = AccentTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Daily Break Passes",
+                            color = MonoPureWhite,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = "3 daily passes for 5-min mindful breaks after 15s breathing",
+                            color = MonoMuted,
+                            fontSize = 11.sp,
+                            fontFamily = EditorialSans,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                    color = AccentTealSoft,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(0.7.dp, AccentTeal.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = "${focusProgress.emergencySnoozePasses} / 3",
+                        color = AccentTeal,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Surface(
+            color = MonoSurfaceElevated,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    val testApp = apps.firstOrNull { it.isBlocked }
+                        ?: apps.firstOrNull { it.isDistracting }
+                        ?: apps.firstOrNull()
+                    if (testApp != null) {
+                        onSimulateBlock(testApp)
+                    }
+                }
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AccentTealSoft)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = "Preview Shield",
+                            tint = AccentTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Open Full-Screen Blocker",
+                            color = MonoPureWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = "Choose how long to unlock an app; it automatically re-blocks when time runs out.",
+                            color = MonoSilver,
+                            fontSize = 11.sp,
+                            fontFamily = EditorialSans,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Surface(
+                    color = AccentTeal,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "OPEN",
+                        color = MonoPureBlack,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Real Installed Apps List
+        Surface(
+            color = MonoSurface,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(0.8.dp, MonoBorderHairline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "INSTALLED APPS ON DEVICE (${apps.size})",
+                        color = MonoMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = "${apps.count { it.isBlocked }} SHIELDED",
+                        color = AccentTeal,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            text = "Search installed apps...",
+                            color = MonoMuted,
+                            fontSize = 13.sp,
+                            fontFamily = EditorialSans
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search installed apps",
+                            tint = MonoSilver,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AccentTeal,
+                        unfocusedBorderColor = MonoBorderHairline,
+                        focusedTextColor = MonoPureWhite,
+                        unfocusedTextColor = MonoPureWhite,
+                        cursorColor = AccentTeal,
+                        focusedContainerColor = MonoSurfaceElevated,
+                        unfocusedContainerColor = MonoSurfaceElevated
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shield_app_search")
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ShieldAppFilter.values().forEach { filter ->
+                        val isSelected = selectedFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) AccentTeal else MonoSurfaceElevated)
+                                .border(
+                                    0.8.dp,
+                                    if (isSelected) AccentTeal else MonoBorderHairline,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedFilter = filter },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filter.label,
+                                color = if (isSelected) MonoPureBlack else MonoSilver,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (filteredApps.isEmpty()) {
+                    Text(
+                        text = if (apps.isEmpty()) {
+                            "No launchable apps detected on this device."
+                        } else {
+                            "No installed apps match \"$searchQuery\"."
+                        },
+                        color = MonoMuted,
+                        fontSize = 12.sp,
+                        fontFamily = EditorialSans,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filteredApps.forEach { app ->
+                            val rowAccent = when {
+                                app.isLimitExceeded -> AccentCoral
+                                app.isBlocked -> AccentTeal
+                                else -> MonoSilver
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MonoSurfaceElevated)
+                                    .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    when {
+                                                        app.isLimitExceeded -> AccentCoral
+                                                        app.isBlocked -> AccentTeal
+                                                        else -> MonoDim
+                                                    }
+                                                )
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = app.appName,
+                                                color = MonoPureWhite,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans
+                                            )
+                                            Text(
+                                                text = "${app.category.displayName} • ${app.usageMinutesToday} min / ${app.dailyLimitMinutes}m limit",
+                                                color = if (app.isLimitExceeded) AccentCoral else MonoMuted,
+                                                fontSize = 11.sp,
+                                                fontFamily = EditorialSans
+                                            )
+                                        }
+                                    }
+
+                                    Switch(
+                                        checked = app.isBlocked,
+                                        onCheckedChange = { onToggleAppBlocked(app.packageName) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = MonoPureBlack,
+                                            checkedTrackColor = AccentTeal,
+                                            uncheckedThumbColor = MonoSilver,
+                                            uncheckedTrackColor = MonoSurfaceHighlight,
+                                            uncheckedBorderColor = MonoBorderStrong
+                                        )
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                LinearProgressIndicator(
+                                    progress = { app.limitProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp)),
+                                    color = rowAccent,
+                                    trackColor = MonoSurfaceHighlight
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionActionRow(
+    title: String,
+    subtitle: String,
+    isGranted: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MonoSurface)
+            .border(
+                0.7.dp,
+                if (isGranted) AccentTeal.copy(alpha = 0.45f) else MonoBorderStrong,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(enabled = !isGranted) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = MonoPureWhite,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = EditorialSans
+            )
+            Text(
+                text = subtitle,
+                color = MonoMuted,
+                fontSize = 11.sp,
+                fontFamily = EditorialSans,
+                lineHeight = 15.sp
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+            color = if (isGranted) AccentTealSoft else MonoPureWhite,
+            shape = RoundedCornerShape(7.dp),
+            border = if (isGranted) BorderStroke(0.6.dp, AccentTeal.copy(alpha = 0.5f)) else null
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = if (isGranted) Icons.Default.CheckCircle else Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = if (isGranted) "$title Granted" else "Grant $title",
+                    tint = if (isGranted) AccentTeal else MonoPureBlack,
+                    modifier = Modifier.size(12.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = if (isGranted) "GRANTED" else "GRANT",
+                    color = if (isGranted) AccentTeal else MonoPureBlack,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono
+                )
+            }
+        }
+    }
+}

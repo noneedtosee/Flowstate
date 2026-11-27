@@ -1,0 +1,6 @@
+{
+  "name": "Flowstate",
+  "description": "Minimalist monochrome focus timer, phone lockdown, screen time analytics, and app shield.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

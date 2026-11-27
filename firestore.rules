@@ -1,0 +1,289 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.weeklyBudgetMinutes is int &&
+             data.weeklyBudgetMinutes >= 60 &&
+             data.weeklyBudgetMinutes <= 10080 &&
+             data.alertAt80Percent is bool &&
+             data.alertAt100Percent is bool &&
+             data.dailyFocusGoalMinutes is int &&
+             data.dailyFocusGoalMinutes >= 5 &&
+             data.dailyFocusGoalMinutes <= 720 &&
+             data.careerPoints is int &&
+             data.careerPoints >= 0 &&
+             data.careerPoints <= 10000000 &&
+             data.currentStreakDays is int &&
+             data.currentStreakDays >= 0 &&
+             data.currentStreakDays <= 36500 &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             (!('lastSyncedDevice' in data) || (data.lastSyncedDevice is string && data.lastSyncedDevice.size() <= 120));
+    }
+
+    function isValidDailyScreenTimeBackup(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.dateKey is string &&
+             data.dateKey.size() == 10 &&
+             data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.totalScreenTimeSeconds is int &&
+             data.totalScreenTimeSeconds >= 0 &&
+             data.totalScreenTimeSeconds <= 172800 &&
+             data.focusActualSeconds is int &&
+             data.focusActualSeconds >= 0 &&
+             data.focusActualSeconds <= 172800 &&
+             data.focusIntendedSeconds is int &&
+             data.focusIntendedSeconds >= 0 &&
+             data.focusIntendedSeconds <= 172800 &&
+             data.totalAppOpens is int &&
+             data.totalAppOpens >= 0 &&
+             data.totalAppOpens <= 50000;
+    }
+
+    function isValidRoutineBackup(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 40 &&
+             data.difficulty is string &&
+             data.difficulty.size() >= 1 &&
+             data.difficulty.size() <= 30 &&
+             data.enabled is bool &&
+             data.startHour is int &&
+             data.startHour >= 0 &&
+             data.startHour <= 23 &&
+             data.startMinute is int &&
+             data.startMinute >= 0 &&
+             data.startMinute <= 59 &&
+             data.endHour is int &&
+             data.endHour >= 0 &&
+             data.endHour <= 23 &&
+             data.endMinute is int &&
+             data.endMinute >= 0 &&
+             data.endMinute <= 59 &&
+             data.daysOfWeek is list &&
+             data.daysOfWeek.size() <= 7 &&
+             (data.daysOfWeek.size() == 0 || data.daysOfWeek[0] is int) &&
+             data.blockedAppPackages is list &&
+             data.blockedAppPackages.size() <= 150 &&
+             (data.blockedAppPackages.size() == 0 || data.blockedAppPackages[0] is string);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'weeklyBudgetMinutes',
+                         'alertAt80Percent',
+                         'alertAt100Percent',
+                         'dailyFocusGoalMinutes',
+                         'careerPoints',
+                         'currentStreakDays',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'displayName',
+                         'email',
+                         'weeklyBudgetMinutes',
+                         'alertAt80Percent',
+                         'alertAt100Percent',
+                         'dailyFocusGoalMinutes',
+                         'careerPoints',
+                         'currentStreakDays',
+                         'lastSyncedDevice',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName',
+                         'email',
+                         'weeklyBudgetMinutes',
+                         'alertAt80Percent',
+                         'alertAt100Percent',
+                         'dailyFocusGoalMinutes',
+                         'careerPoints',
+                         'currentStreakDays',
+                         'lastSyncedDevice',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /daily_screen_time/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().dateKey == dateKey &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'dateKey',
+                           'totalScreenTimeSeconds',
+                           'focusActualSeconds',
+                           'focusIntendedSeconds',
+                           'totalAppOpens',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'dateKey',
+                           'totalScreenTimeSeconds',
+                           'focusActualSeconds',
+                           'focusIntendedSeconds',
+                           'totalAppOpens',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidDailyScreenTimeBackup(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         isValidDailyScreenTimeBackup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'totalScreenTimeSeconds',
+                           'focusActualSeconds',
+                           'focusIntendedSeconds',
+                           'totalAppOpens',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+
+      match /routines/{routineId} {
+        allow get: if isOwner(userId) && isValidId(routineId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'name',
+                           'category',
+                           'difficulty',
+                           'enabled',
+                           'startHour',
+                           'startMinute',
+                           'endHour',
+                           'endMinute',
+                           'daysOfWeek',
+                           'blockedAppPackages',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'name',
+                           'category',
+                           'difficulty',
+                           'enabled',
+                           'startHour',
+                           'startMinute',
+                           'endHour',
+                           'endMinute',
+                           'daysOfWeek',
+                           'blockedAppPackages',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidRoutineBackup(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(routineId) &&
+                         isValidRoutineBackup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name',
+                           'category',
+                           'difficulty',
+                           'enabled',
+                           'startHour',
+                           'startMinute',
+                           'endHour',
+                           'endMinute',
+                           'daysOfWeek',
+                           'blockedAppPackages',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(routineId);
+      }
+    }
+  }
+}

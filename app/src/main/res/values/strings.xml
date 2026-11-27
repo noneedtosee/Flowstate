@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Flowstate</string>
+    <string name="accessibility_service_description">Used by Flowstate to detect when distracting or routine-blocked apps are launched, and show the focus shield.</string>
+    <string name="notification_listener_label">Flowstate Lockdown Auto-Unlock</string>
+</resources>

@@ -1,0 +1,2215 @@
+package com.example.data
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.telephony.TelephonyManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.R
+import com.example.cloud.CloudRestorePayload
+import com.example.compat.OreoCompat
+import com.example.compat.SystemPermissionsStatus
+import com.example.engine.AppBlockerEngine
+import com.example.engine.BlockDecision
+import com.example.model.AppCategory
+import com.example.model.AppItem
+import com.example.model.AppScreenTimeDailyEntry
+import com.example.model.AppUnlockReasonLog
+import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.DailyDeviceScreenTimeEntry
+import com.example.model.DailyScreenTimeStats
+import com.example.model.DistractingAppDailyUsage
+import com.example.model.FocusIntensity
+import com.example.model.FocusPointEvent
+import com.example.model.FocusProgressState
+import com.example.model.FocusSession
+import com.example.model.FocusTimerHistoryEntry
+import com.example.model.HistoryDateSortOrder
+import com.example.model.OnboardingState
+import com.example.model.Routine
+import com.example.model.RoutineCategory
+import com.example.model.RoutineDifficulty
+import com.example.model.SessionMode
+import com.example.model.WeeklyBudgetAlertThreshold
+import com.example.model.WeeklyScreenTimeGoal
+import com.example.model.computeFocusDurationStreak
+import com.example.model.computeWeeklyBudgetProgress
+import com.example.model.currentLocalDateKey
+import com.example.model.defaultMilestones
+import com.example.model.formatSummaryMinutes
+import com.example.service.OpalBlockerService
+import com.example.service.UsageStatsHelper
+import com.example.service.WhatsAppNotificationListenerService
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+
+class OpalRepository private constructor(private val context: Context) {
+
+    companion object {
+        @Volatile
+        private var INSTANCE: OpalRepository? = null
+
+        fun getInstance(context: Context): OpalRepository {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: OpalRepository(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+
+        @androidx.annotation.VisibleForTesting
+        internal fun resetForTests() {
+            INSTANCE?.tickerJob?.cancel()
+            INSTANCE?.bgRefreshJob?.cancel()
+            INSTANCE?.unlockExpiryJobs?.values?.forEach { it.cancel() }
+            INSTANCE?.unlockExpiryJobs?.clear()
+            INSTANCE = null
+        }
+
+        fun isCallOngoingOrRinging(telephonyCallState: Int, audioMode: Int): Boolean {
+            val isTelephonyCall = telephonyCallState == TelephonyManager.CALL_STATE_RINGING ||
+                telephonyCallState == TelephonyManager.CALL_STATE_OFFHOOK
+            val isAudioCall = audioMode == AudioManager.MODE_RINGTONE ||
+                audioMode == AudioManager.MODE_IN_CALL
+            return isTelephonyCall || isAudioCall
+        }
+
+        fun isWhatsAppNotificationPackage(packageName: String?): Boolean {
+            if (packageName.isNullOrBlank()) return false
+            return packageName == "com.whatsapp" ||
+                packageName == "com.whatsapp.w4b" ||
+                packageName.startsWith("com.whatsapp.")
+        }
+    }
+
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var tickerJob: Job? = null
+    private var bgRefreshJob: Job? = null
+    private val isUsageScanInFlight = AtomicBoolean(false)
+
+    private val usageStatsHelper = UsageStatsHelper(context)
+    private val userConfiguredLimits = mutableMapOf<String, Int>()
+    private val userBlockedOverrides = mutableMapOf<String, Boolean>()
+
+    private val _apps = MutableStateFlow<List<AppItem>>(emptyList())
+    val apps: StateFlow<List<AppItem>> = _apps.asStateFlow()
+    @Volatile
+    private var appsByPackage: Map<String, AppItem> = emptyMap()
+
+    private val _routines = MutableStateFlow<List<Routine>>(createDefaultRoutines())
+    val routines: StateFlow<List<Routine>> = _routines.asStateFlow()
+
+    private val _focusSession = MutableStateFlow(FocusSession())
+    val focusSession: StateFlow<FocusSession> = _focusSession.asStateFlow()
+
+    private val _stats = MutableStateFlow(DailyScreenTimeStats())
+    val stats: StateFlow<DailyScreenTimeStats> = _stats.asStateFlow()
+
+    private val _focusProgress = MutableStateFlow(FocusProgressState())
+    val focusProgress: StateFlow<FocusProgressState> = _focusProgress.asStateFlow()
+
+    private val _activeBlockDecision = MutableStateFlow<BlockDecision?>(null)
+    val activeBlockDecision: StateFlow<BlockDecision?> = _activeBlockDecision.asStateFlow()
+
+    private val _simulatedForegroundApp = MutableStateFlow<AppItem?>(null)
+    val simulatedForegroundApp: StateFlow<AppItem?> = _simulatedForegroundApp.asStateFlow()
+
+    private val _permissionsStatus = MutableStateFlow(OreoCompat.checkAllPermissions(context))
+    val permissionsStatus: StateFlow<SystemPermissionsStatus> = _permissionsStatus.asStateFlow()
+
+    private val _snoozedApps = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val snoozedApps: StateFlow<Map<String, Long>> = _snoozedApps.asStateFlow()
+
+    private val _isTimeLimitReblock = MutableStateFlow(false)
+    val isTimeLimitReblock: StateFlow<Boolean> = _isTimeLimitReblock.asStateFlow()
+
+    private val _currentForegroundPackage = MutableStateFlow<String?>(null)
+    val currentForegroundPackage: StateFlow<String?> = _currentForegroundPackage.asStateFlow()
+
+    private val _launchExternalBlockerEvent = MutableSharedFlow<AppItem>(extraBufferCapacity = 8)
+    val launchExternalBlockerEvent: SharedFlow<AppItem> = _launchExternalBlockerEvent.asSharedFlow()
+
+    private val _focusHistory = MutableStateFlow<List<FocusTimerHistoryEntry>>(emptyList())
+    val focusHistory: StateFlow<List<FocusTimerHistoryEntry>> = _focusHistory.asStateFlow()
+
+    private val _historySortOrder = MutableStateFlow(HistoryDateSortOrder.NEWEST_FIRST)
+    val historySortOrder: StateFlow<HistoryDateSortOrder> = _historySortOrder.asStateFlow()
+
+    private val _distractingAppUsageHistory = MutableStateFlow<List<DistractingAppDailyUsage>>(emptyList())
+    val distractingAppUsageHistory: StateFlow<List<DistractingAppDailyUsage>> = _distractingAppUsageHistory.asStateFlow()
+
+    private val _dailyScreenTimeHistory = MutableStateFlow<List<DailyDeviceScreenTimeEntry>>(emptyList())
+    val dailyScreenTimeHistory: StateFlow<List<DailyDeviceScreenTimeEntry>> = _dailyScreenTimeHistory.asStateFlow()
+
+    private val _allAppDailyUsageHistory = MutableStateFlow<List<AppScreenTimeDailyEntry>>(emptyList())
+    val allAppDailyUsageHistory: StateFlow<List<AppScreenTimeDailyEntry>> = _allAppDailyUsageHistory.asStateFlow()
+
+    private val _weeklyScreenTimeGoal = MutableStateFlow(WeeklyScreenTimeGoal())
+    val weeklyScreenTimeGoal: StateFlow<WeeklyScreenTimeGoal> = _weeklyScreenTimeGoal.asStateFlow()
+
+    private val _onboardingState = MutableStateFlow(OnboardingState())
+    val onboardingState: StateFlow<OnboardingState> = _onboardingState.asStateFlow()
+
+    private val _isOnboardingDialogOpen = MutableStateFlow(false)
+    val isOnboardingDialogOpen: StateFlow<Boolean> = _isOnboardingDialogOpen.asStateFlow()
+
+    private val _unlockReasonLogs = MutableStateFlow<List<AppUnlockReasonLog>>(emptyList())
+    val unlockReasonLogs: StateFlow<List<AppUnlockReasonLog>> = _unlockReasonLogs.asStateFlow()
+
+    private val lastAppOpenEventMillis = mutableMapOf<String, Long>()
+    private val unlockExpiryJobs = mutableMapOf<String, Job>()
+    private val knownBlockedApps = mutableMapOf<String, AppItem>()
+    private var hasUserCustomizedRoutines = false
+
+    private val _isScreenInteractive = MutableStateFlow(queryDeviceInteractive())
+    val isScreenInteractive: StateFlow<Boolean> = _isScreenInteractive.asStateFlow()
+
+    private val _isPowerSaveMode = MutableStateFlow(queryDevicePowerSaveMode())
+    val isPowerSaveMode: StateFlow<Boolean> = _isPowerSaveMode.asStateFlow()
+
+    @Volatile
+    private var lastUsageRefreshElapsedMs: Long = 0L
+    private var lastCallPollMillis: Long = 0L
+    private var lastWhatsAppPollMillis: Long = 0L
+    private var cachedRolloverDateKey: String = ""
+    private var cachedRolloverDayStartMs: Long = 0L
+    private var cachedRolloverDayEndMs: Long = 0L
+
+    init {
+        OreoCompat.createNotificationChannels(context)
+        loadAppShieldOverridesFromPrefs()
+        loadRoutinesFromPrefs()
+        loadFocusProgressFromPrefs()
+        loadFocusHistoryFromPrefs()
+        ensureDailyRollover()
+        syncStreakFromFocusHistory()
+        loadDistractingUsageFromPrefs()
+        loadDailyScreenTimeFromPrefs()
+        loadAllAppDailyUsageFromPrefs()
+        loadWeeklyGoalFromPrefs()
+        loadOnboardingFromPrefs()
+        loadUnlockReasonsFromPrefs()
+        loadInstalledApps()
+        refreshPermissions()
+        _isOnboardingDialogOpen.value = !_onboardingState.value.hasCompletedOnboarding
+    }
+
+    private fun queryDeviceInteractive(): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isInteractive ?: true
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun queryDevicePowerSaveMode(): Boolean {
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isPowerSaveMode ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getAppByPackage(packageName: String): AppItem? {
+        return appsByPackage[packageName] ?: _apps.value.firstOrNull { it.packageName == packageName }
+    }
+
+    fun setScreenInteractive(interactive: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+        val changed = _isScreenInteractive.value != interactive
+        _isScreenInteractive.value = interactive
+        if (!interactive) {
+            // Pause coroutine ticker completely while screen is off to save Android 8 CPU/battery
+            tickerJob?.cancel()
+            tickerJob = null
+        } else {
+            syncTimerTick(nowMillis)
+            val current = _focusSession.value
+            if (current.isRunning && !current.isPaused && (changed || tickerJob == null || tickerJob?.isActive != true)) {
+                startTicker()
+            }
+        }
+    }
+
+    fun setPowerSaveMode(enabled: Boolean) {
+        _isPowerSaveMode.value = enabled
+    }
+
+    fun refreshPowerStates() {
+        _isPowerSaveMode.value = queryDevicePowerSaveMode()
+        setScreenInteractive(queryDeviceInteractive())
+    }
+
+    fun refreshPermissions() {
+        _permissionsStatus.value = OreoCompat.checkAllPermissions(context)
+    }
+
+    fun loadInstalledAndCuratedApps() {
+        loadInstalledApps()
+    }
+
+    fun loadInstalledApps() {
+        refreshPermissions()
+        val installedAppsList = scanInstalledAppsList()
+        applyScannedAppsList(installedAppsList)
+    }
+
+    private fun scanInstalledAppsList(): List<AppItem> {
+        val systemUsage = usageStatsHelper.getUsageStatsForToday()
+        val pm = context.packageManager
+        val discoveredAppsByPkg = linkedMapOf<String, ApplicationInfo>()
+
+        // 1. Discover all user-launchable apps currently installed on the device
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolveInfos = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(
+                    launcherIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+            }
+        } catch (_: Exception) {
+            try {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        for (info in resolveInfos) {
+            val appInfo = info.activityInfo?.applicationInfo ?: continue
+            val pkg = appInfo.packageName ?: continue
+            if (pkg == context.packageName) continue
+            if (!discoveredAppsByPkg.containsKey(pkg)) {
+                discoveredAppsByPkg[pkg] = appInfo
+            }
+        }
+
+        // 2. Supplement with any installed user apps or updated preinstalled apps with a launch intent
+        val installedPackages = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledApplications(
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        for (appInfo in installedPackages) {
+            val pkg = appInfo.packageName ?: continue
+            if (pkg == context.packageName || discoveredAppsByPkg.containsKey(pkg)) continue
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            val hasLauncher = try {
+                pm.getLaunchIntentForPackage(pkg) != null
+            } catch (_: Exception) {
+                false
+            }
+            if (!isSystem || isUpdatedSystem || hasLauncher) {
+                discoveredAppsByPkg[pkg] = appInfo
+            }
+        }
+
+        val installedAppsList = mutableListOf<AppItem>()
+        for ((pkg, appInfo) in discoveredAppsByPkg) {
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            if (isCoreSystemPackage(pkg)) continue
+
+            val appName = try {
+                pm.getApplicationLabel(appInfo).toString().trim()
+            } catch (_: Exception) {
+                pkg
+            }.ifEmpty { pkg }
+
+            val usageMs = systemUsage[pkg] ?: 0L
+            val usageMins = (usageMs / 60_000L).toInt().coerceAtLeast(0)
+            val category = classifyInstalledApp(pkg, appInfo)
+            val isDistracting = category == AppCategory.SOCIAL ||
+                category == AppCategory.ENTERTAINMENT ||
+                category == AppCategory.GAMES
+
+            installedAppsList.add(
+                AppItem(
+                    packageName = pkg,
+                    appName = appName,
+                    category = category,
+                    usageMinutesToday = usageMins,
+                    dailyLimitMinutes = userConfiguredLimits[pkg] ?: if (isDistracting) 30 else 60,
+                    isBlocked = userBlockedOverrides[pkg] ?: isDistracting,
+                    isDistracting = isDistracting,
+                    isSystemApp = isSystem
+                )
+            )
+        }
+
+        installedAppsList.sortWith(
+            compareByDescending<AppItem> { it.usageMinutesToday }
+                .thenBy { it.appName.lowercase(Locale.getDefault()) }
+        )
+        return installedAppsList
+    }
+
+    private fun applyScannedAppsList(installedAppsList: List<AppItem>) {
+        appsByPackage = installedAppsList.associateBy { it.packageName }
+        _apps.value = installedAppsList
+        lastUsageRefreshElapsedMs = SystemClock.elapsedRealtime()
+        syncDefaultRoutinePackagesWithInstalled(installedAppsList)
+        recalculateDailyStats(installedAppsList)
+        refreshMultiDayDistractingUsage(installedAppsList)
+    }
+
+    private fun isCoreSystemPackage(pkg: String): Boolean {
+        return pkg == "android" ||
+            pkg == "com.android.systemui" ||
+            pkg == "com.android.settings" ||
+            pkg == "com.android.phone" ||
+            pkg == "com.android.server.telecom" ||
+            pkg == "com.google.android.packageinstaller" ||
+            pkg == "com.android.packageinstaller"
+    }
+
+    private fun classifyInstalledApp(pkg: String, appInfo: ApplicationInfo): AppCategory {
+        val lowerPkg = pkg.lowercase(Locale.getDefault())
+
+        // Explicit package-name hints first for popular messaging/social/video/work apps
+        when {
+            lowerPkg.contains("instagram") ||
+                lowerPkg.contains("tiktok") ||
+                lowerPkg.contains("musically") ||
+                lowerPkg.contains("zhiliaoapp") ||
+                lowerPkg.contains("twitter") ||
+                lowerPkg == "com.x.android" ||
+                lowerPkg.contains("facebook") ||
+                lowerPkg.contains("snapchat") ||
+                lowerPkg.contains("reddit") ||
+                lowerPkg.contains("threads") ||
+                lowerPkg.contains("pinterest") ||
+                lowerPkg.contains("discord") ||
+                lowerPkg.contains("linkedin") ||
+                lowerPkg.contains("sharechat") ||
+                lowerPkg.contains("moj") -> return AppCategory.SOCIAL
+
+            lowerPkg.contains("youtube") ||
+                lowerPkg.contains("netflix") ||
+                lowerPkg.contains("primevideo") ||
+                lowerPkg.contains("disney") ||
+                lowerPkg.contains("hotstar") ||
+                lowerPkg.contains("spotify") ||
+                lowerPkg.contains("twitch") ||
+                lowerPkg.contains("jio") && lowerPkg.contains("cinema") ||
+                lowerPkg.contains("mxplayer") ||
+                lowerPkg.contains("vlc") ||
+                lowerPkg.contains("hulu") -> return AppCategory.ENTERTAINMENT
+
+            lowerPkg.contains("whatsapp") ||
+                lowerPkg.contains("telegram") ||
+                lowerPkg.contains("signal") ||
+                lowerPkg.contains("messenger") -> return AppCategory.UTILITY
+
+            lowerPkg.contains("slack") ||
+                lowerPkg.contains("teams") ||
+                lowerPkg.contains("gmail") ||
+                lowerPkg.contains("outlook") ||
+                lowerPkg.contains("docs") ||
+                lowerPkg.contains("sheets") ||
+                lowerPkg.contains("drive") ||
+                lowerPkg.contains("notion") ||
+                lowerPkg.contains("calendar") ||
+                lowerPkg.contains("todoist") ||
+                lowerPkg.contains("zoom") ||
+                lowerPkg.contains("meet") -> return AppCategory.PRODUCTIVITY
+
+            lowerPkg.contains("game") ||
+                lowerPkg.contains("pubg") ||
+                lowerPkg.contains("bgmi") ||
+                lowerPkg.contains("roblox") ||
+                lowerPkg.contains("minecraft") ||
+                lowerPkg.contains("supercell") ||
+                lowerPkg.contains("freefire") ||
+                lowerPkg.contains("king.candycrush") -> return AppCategory.GAMES
+        }
+
+        // Fall back to Android 8.0+ ApplicationInfo.category declared in the app manifest
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            val isLegacyGame = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            if (isLegacyGame) return AppCategory.GAMES
+
+            when (appInfo.category) {
+                ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.SOCIAL
+                ApplicationInfo.CATEGORY_VIDEO,
+                ApplicationInfo.CATEGORY_AUDIO,
+                ApplicationInfo.CATEGORY_NEWS -> return AppCategory.ENTERTAINMENT
+                ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> return AppCategory.PRODUCTIVITY
+            }
+        }
+
+        return AppCategory.UTILITY
+    }
+
+    private fun syncDefaultRoutinePackagesWithInstalled(appList: List<AppItem>) {
+        if (hasUserCustomizedRoutines) return
+        val installedPkgs = appList.map { it.packageName }.toSet()
+        val installedDistractingPkgs = appList.filter { it.isDistracting }.map { it.packageName }.toSet()
+        _routines.value = _routines.value.map { routine ->
+            if (routine.id in setOf("R1", "R2", "R3")) {
+                val validExisting = routine.blockedAppPackageNames.intersect(installedPkgs)
+                routine.copy(
+                    blockedAppPackageNames = if (validExisting.isNotEmpty()) validExisting else installedDistractingPkgs
+                )
+            } else {
+                routine
+            }
+        }
+    }
+
+    private fun refreshMultiDayDistractingUsage(appList: List<AppItem>) {
+        val trackedByPkg = appList.filter { it.isDistracting || it.isBlocked }.associateBy { it.packageName }
+        val systemEntries = usageStatsHelper.getMultiDayDistractingUsage(trackedByPkg, days = 7)
+        val existingByKey = _distractingAppUsageHistory.value.associateBy { "${it.dateKey}_${it.packageName}" }
+        val systemKeys = systemEntries.map { "${it.dateKey}_${it.packageName}" }.toSet()
+
+        val mergedSystemEntries = systemEntries.map { sys ->
+            val key = "${sys.dateKey}_${sys.packageName}"
+            val local = existingByKey[key]
+            if (local != null) {
+                sys.copy(
+                    openCount = maxOf(sys.openCount, local.openCount),
+                    usageSeconds = maxOf(sys.usageSeconds, local.usageSeconds),
+                    timestampMillis = maxOf(sys.timestampMillis, local.timestampMillis)
+                )
+            } else {
+                sys
+            }
+        }
+
+        // Keep manually recorded / accessibility-detected entries for packages/dates not already in system stats
+        val nonSystemEntries = _distractingAppUsageHistory.value.filter { entry ->
+            !entry.id.startsWith("SYS_") && "${entry.dateKey}_${entry.packageName}" !in systemKeys
+        }
+
+        val merged = mergedSystemEntries + nonSystemEntries
+        if (merged != _distractingAppUsageHistory.value) {
+            _distractingAppUsageHistory.value = merged
+            saveDistractingUsageToPrefs(merged)
+        }
+
+        val allByPkg = appList.associateBy { it.packageName }
+        val allAppEntries = usageStatsHelper.getMultiDayAllAppUsage(allByPkg, days = 14)
+        mergeAllAppDailyUsageEntries(allAppEntries)
+
+        val allTrackedPkgs = allByPkg.keys
+        val dailyTotals = usageStatsHelper.getMultiDayTotalScreenTime(allTrackedPkgs, days = 14)
+        mergeDailyScreenTimeEntries(dailyTotals, appList.sumOf { it.usageMinutesToday })
+    }
+
+    fun refreshUsageStats() {
+        ensureDailyRollover()
+        loadInstalledApps()
+    }
+
+    fun refreshUsageStatsAsync(force: Boolean = false, minCooldownMs: Long = 60_000L) {
+        val elapsed = SystemClock.elapsedRealtime()
+        if (!force && lastUsageRefreshElapsedMs > 0L && (elapsed - lastUsageRefreshElapsedMs) < minCooldownMs) {
+            ensureDailyRollover()
+            return
+        }
+        if (!isUsageScanInFlight.compareAndSet(false, true)) return
+
+        bgRefreshJob?.cancel()
+        bgRefreshJob = repositoryScope.launch {
+            try {
+                ensureDailyRollover()
+                refreshPermissions()
+                val scanned = withContext(Dispatchers.IO) {
+                    scanInstalledAppsList()
+                }
+                val scannedByPkg = scanned.associateBy { it.packageName }
+                appsByPackage = scannedByPkg
+                _apps.value = scanned
+                lastUsageRefreshElapsedMs = SystemClock.elapsedRealtime()
+                syncDefaultRoutinePackagesWithInstalled(scanned)
+                recalculateDailyStats(scanned)
+
+                val trackedByPkg = scanned.filter { it.isDistracting || it.isBlocked }.associateBy { it.packageName }
+                val allTrackedPkgs = scannedByPkg.keys
+                val systemEntries = withContext(Dispatchers.IO) {
+                    usageStatsHelper.getMultiDayDistractingUsage(trackedByPkg, days = 7)
+                }
+                val allAppEntries = withContext(Dispatchers.IO) {
+                    usageStatsHelper.getMultiDayAllAppUsage(scannedByPkg, days = 14)
+                }
+                val dailyTotals = withContext(Dispatchers.IO) {
+                    usageStatsHelper.getMultiDayTotalScreenTime(allTrackedPkgs, days = 14)
+                }
+                mergeSystemMultiDayEntries(systemEntries)
+                mergeAllAppDailyUsageEntries(allAppEntries)
+                mergeDailyScreenTimeEntries(dailyTotals, scanned.sumOf { it.usageMinutesToday })
+            } finally {
+                isUsageScanInFlight.set(false)
+            }
+        }
+    }
+
+    private fun mergeDailyScreenTimeEntries(
+        systemEntries: List<DailyDeviceScreenTimeEntry>,
+        todayMinutesBaseline: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val mergedByKey = linkedMapOf<String, DailyDeviceScreenTimeEntry>()
+        for (existing in _dailyScreenTimeHistory.value) {
+            if (existing.dateKey.isNotBlank()) {
+                mergedByKey[existing.dateKey] = existing
+            }
+        }
+        for (incoming in systemEntries) {
+            if (incoming.dateKey.isBlank()) continue
+            val prev = mergedByKey[incoming.dateKey]
+            mergedByKey[incoming.dateKey] = if (prev != null) {
+                incoming.copy(
+                    totalScreenTimeSeconds = maxOf(prev.totalScreenTimeSeconds, incoming.totalScreenTimeSeconds),
+                    timestampMillis = maxOf(prev.timestampMillis, incoming.timestampMillis)
+                )
+            } else {
+                incoming
+            }
+        }
+        val todayKey = currentLocalDateKey(nowMillis)
+        val todayBaselineSecs = (todayMinutesBaseline * 60).coerceAtLeast(0)
+        if (todayBaselineSecs > 0) {
+            val prevToday = mergedByKey[todayKey]
+            mergedByKey[todayKey] = DailyDeviceScreenTimeEntry(
+                dateKey = todayKey,
+                timestampMillis = prevToday?.timestampMillis ?: nowMillis,
+                totalScreenTimeSeconds = maxOf(prevToday?.totalScreenTimeSeconds ?: 0, todayBaselineSecs)
+            )
+        }
+
+        val updated = mergedByKey.values
+            .sortedByDescending { it.dateKey }
+            .take(90)
+        if (updated != _dailyScreenTimeHistory.value) {
+            _dailyScreenTimeHistory.value = updated
+            saveDailyScreenTimeToPrefs(updated)
+        }
+        evaluateWeeklyScreenTimeBudgetAlert(nowMillis)
+    }
+
+    private fun mergeSystemMultiDayEntries(systemEntries: List<DistractingAppDailyUsage>) {
+        val existingByKey = _distractingAppUsageHistory.value.associateBy { "${it.dateKey}_${it.packageName}" }
+        val systemKeys = systemEntries.map { "${it.dateKey}_${it.packageName}" }.toSet()
+
+        val mergedSystemEntries = systemEntries.map { sys ->
+            val key = "${sys.dateKey}_${sys.packageName}"
+            val local = existingByKey[key]
+            if (local != null) {
+                sys.copy(
+                    openCount = maxOf(sys.openCount, local.openCount),
+                    usageSeconds = maxOf(sys.usageSeconds, local.usageSeconds),
+                    timestampMillis = maxOf(sys.timestampMillis, local.timestampMillis)
+                )
+            } else {
+                sys
+            }
+        }
+
+        val nonSystemEntries = _distractingAppUsageHistory.value.filter { entry ->
+            !entry.id.startsWith("SYS_") && "${entry.dateKey}_${entry.packageName}" !in systemKeys
+        }
+
+        val merged = mergedSystemEntries + nonSystemEntries
+        if (merged != _distractingAppUsageHistory.value) {
+            _distractingAppUsageHistory.value = merged
+            saveDistractingUsageToPrefs(merged)
+        }
+    }
+
+    private fun recalculateDailyStats(appList: List<AppItem>) {
+        val totalMins = appList.sumOf { it.usageMinutesToday }
+        val distractingMins = appList.filter { it.isDistracting || it.isBlocked }.sumOf { it.usageMinutesToday }
+        val productiveMins = appList.filter { !it.isDistracting && !it.isBlocked }.sumOf { it.usageMinutesToday }
+
+        val rawScore = if (totalMins == 0) {
+            95
+        } else {
+            100 - ((distractingMins.toFloat() / 240f) * 60).toInt() + ((productiveMins.toFloat() / 120f) * 15).toInt()
+        }
+        val calculatedFocusScore = rawScore.coerceIn(20, 99)
+        val calculatedSavedTime = (240 - distractingMins).coerceAtLeast(0)
+
+        _stats.value = DailyScreenTimeStats(
+            totalScreenTimeMinutes = totalMins,
+            savedTimeMinutes = calculatedSavedTime,
+            focusScore = calculatedFocusScore,
+            pickupsToday = if (totalMins > 0) (totalMins / 4).coerceAtLeast(1) else 0
+        )
+    }
+
+    fun toggleAppBlocked(packageName: String) {
+        val current = _apps.value
+        val updated = current.map {
+            if (it.packageName == packageName) {
+                val newBlocked = !it.isBlocked
+                userBlockedOverrides[packageName] = newBlocked
+                it.copy(isBlocked = newBlocked)
+            } else it
+        }
+        _apps.value = updated
+        appsByPackage = updated.associateBy { it.packageName }
+        saveAppShieldOverridesToPrefs()
+        refreshMultiDayDistractingUsage(updated)
+    }
+
+    fun setAppDailyLimit(packageName: String, limitMinutes: Int) {
+        userConfiguredLimits[packageName] = limitMinutes
+        _apps.value = _apps.value.map {
+            if (it.packageName == packageName) it.copy(dailyLimitMinutes = limitMinutes) else it
+        }
+        saveAppShieldOverridesToPrefs()
+    }
+
+    private fun loadAppShieldOverridesFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_app_shield_prefs", Context.MODE_PRIVATE)
+            val blockedJson = prefs.getString("blocked_overrides_json", null)
+            if (blockedJson != null) {
+                val obj = JSONObject(blockedJson)
+                obj.keys().forEach { pkg ->
+                    userBlockedOverrides[pkg] = obj.optBoolean(pkg, false)
+                }
+            }
+            val limitsJson = prefs.getString("limit_overrides_json", null)
+            if (limitsJson != null) {
+                val obj = JSONObject(limitsJson)
+                obj.keys().forEach { pkg ->
+                    userConfiguredLimits[pkg] = obj.optInt(pkg, 30)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveAppShieldOverridesToPrefs() {
+        try {
+            val blockedObj = JSONObject().apply {
+                userBlockedOverrides.forEach { (pkg, blocked) -> put(pkg, blocked) }
+            }
+            val limitsObj = JSONObject().apply {
+                userConfiguredLimits.forEach { (pkg, mins) -> put(pkg, mins) }
+            }
+            context.getSharedPreferences("apex_app_shield_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("blocked_overrides_json", blockedObj.toString())
+                .putString("limit_overrides_json", limitsObj.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun addOrUpdateRoutine(routine: Routine) {
+        hasUserCustomizedRoutines = true
+        val list = _routines.value.toMutableList()
+        val idx = list.indexOfFirst { it.id == routine.id }
+        if (idx >= 0) list[idx] = routine else list.add(routine)
+        _routines.value = list
+        saveRoutinesToPrefs(list)
+    }
+
+    fun deleteRoutine(routineId: String) {
+        hasUserCustomizedRoutines = true
+        val updated = _routines.value.filter { it.id != routineId }
+        _routines.value = updated
+        saveRoutinesToPrefs(updated)
+    }
+
+    fun toggleRoutine(routineId: String, isEnabled: Boolean) {
+        hasUserCustomizedRoutines = true
+        val updated = _routines.value.map {
+            if (it.id == routineId) it.copy(isEnabled = isEnabled) else it
+        }
+        _routines.value = updated
+        saveRoutinesToPrefs(updated)
+    }
+
+    fun updateRoutineBlockedApps(routineId: String, blockedPackages: Set<String>) {
+        hasUserCustomizedRoutines = true
+        val updated = _routines.value.map {
+            if (it.id == routineId) it.copy(blockedAppPackageNames = blockedPackages) else it
+        }
+        _routines.value = updated
+        saveRoutinesToPrefs(updated)
+    }
+
+    private fun loadRoutinesFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_routines_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("routines_json", null) ?: return
+            hasUserCustomizedRoutines = true
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<Routine>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val daysArr = obj.optJSONArray("daysOfWeek")
+                val days = if (daysArr != null) {
+                    buildSet {
+                        for (d in 0 until daysArr.length()) {
+                            add(daysArr.optInt(d))
+                        }
+                    }.ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) }
+                } else {
+                    setOf(1, 2, 3, 4, 5, 6, 7)
+                }
+                val appsArr = obj.optJSONArray("blockedAppPackageNames")
+                val blockedPkgs = buildSet {
+                    if (appsArr != null) {
+                        for (a in 0 until appsArr.length()) {
+                            val pkg = appsArr.optString(a, "")
+                            if (pkg.isNotEmpty()) add(pkg)
+                        }
+                    }
+                }
+                val catName = obj.optString("category", RoutineCategory.DEEP_WORK.name)
+                val cat = RoutineCategory.values().firstOrNull { it.name == catName } ?: RoutineCategory.DEEP_WORK
+                val diffName = obj.optString("difficulty", RoutineDifficulty.BALANCED.name)
+                val diff = RoutineDifficulty.values().firstOrNull { it.name == diffName } ?: RoutineDifficulty.BALANCED
+                parsed.add(
+                    Routine(
+                        id = obj.optString("id", "R_$i"),
+                        name = obj.optString("name", "Focus Block"),
+                        category = cat,
+                        difficulty = diff,
+                        isEnabled = obj.optBoolean("isEnabled", true),
+                        startHour = obj.optInt("startHour", 9).coerceIn(0, 23),
+                        startMinute = obj.optInt("startMinute", 0).coerceIn(0, 59),
+                        endHour = obj.optInt("endHour", 17).coerceIn(0, 23),
+                        endMinute = obj.optInt("endMinute", 0).coerceIn(0, 59),
+                        daysOfWeek = days,
+                        blockedAppPackageNames = blockedPkgs
+                    )
+                )
+            }
+            _routines.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveRoutinesToPrefs(routines: List<Routine>) {
+        try {
+            val arr = JSONArray()
+            for (routine in routines) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", routine.id)
+                        put("name", routine.name)
+                        put("category", routine.category.name)
+                        put("difficulty", routine.difficulty.name)
+                        put("isEnabled", routine.isEnabled)
+                        put("startHour", routine.startHour)
+                        put("startMinute", routine.startMinute)
+                        put("endHour", routine.endHour)
+                        put("endMinute", routine.endMinute)
+                        put("daysOfWeek", JSONArray().apply {
+                            routine.daysOfWeek.sorted().forEach { put(it) }
+                        })
+                        put("blockedAppPackageNames", JSONArray().apply {
+                            routine.blockedAppPackageNames.sorted().forEach { put(it) }
+                        })
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_routines_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("routines_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun startFocusSession(
+        durationMinutes: Int,
+        mode: SessionMode,
+        isDeepFocus: Boolean,
+        isLockdownMode: Boolean = true,
+        releaseLockdownOnCall: Boolean = true,
+        releaseLockdownOnWhatsApp: Boolean = true
+    ) {
+        ensureDailyRollover()
+        val now = System.currentTimeMillis()
+        val totalSecs = (durationMinutes * 60).coerceAtLeast(10)
+        val endTime = now + totalSecs * 1000L
+        lastCallPollMillis = 0L
+        lastWhatsAppPollMillis = 0L
+        _isScreenInteractive.value = queryDeviceInteractive()
+        _isPowerSaveMode.value = queryDevicePowerSaveMode()
+        if (isLockdownMode && releaseLockdownOnWhatsApp) {
+            WhatsAppNotificationListenerService.requestRebindCompat(context)
+        }
+
+        _focusSession.value = FocusSession(
+            isRunning = true,
+            isPaused = false,
+            mode = mode,
+            durationMinutes = durationMinutes,
+            totalSeconds = totalSecs,
+            remainingSeconds = totalSecs,
+            isDeepFocus = isDeepFocus,
+            isLockdownMode = isLockdownMode,
+            releaseLockdownOnCall = releaseLockdownOnCall,
+            lockdownReleasedForCall = false,
+            releaseLockdownOnWhatsApp = releaseLockdownOnWhatsApp,
+            lockdownReleasedForWhatsApp = false,
+            isLockdownCompleted = false,
+            startedAtMillis = now,
+            stintEndTimeMillis = endTime,
+            lastEarnedPoints = 0,
+            distractionsBlockedCount = 0,
+            sessionName = "${mode.title} Session",
+            emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
+        )
+        startTicker()
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        val current = _focusSession.value
+        if (!current.isRunning || current.isPaused || !_isScreenInteractive.value) {
+            tickerJob = null
+            return
+        }
+        tickerJob = repositoryScope.launch {
+            while (isActive) {
+                val activeSession = _focusSession.value
+                if (!activeSession.isRunning || activeSession.isPaused || !_isScreenInteractive.value) {
+                    break
+                }
+                val now = System.currentTimeMillis()
+                val millisLeft = activeSession.stintEndTimeMillis - now
+                val nextDelayMs = if (millisLeft <= 0L) {
+                    0L
+                } else {
+                    val remainderMs = millisLeft % 1000L
+                    val wallAligned = if (remainderMs == 0L) 1000L else remainderMs.coerceIn(250L, 1000L)
+                    if (_isPowerSaveMode.value) maxOf(wallAligned, 1000L) else wallAligned
+                }
+                if (nextDelayMs > 0L) {
+                    delay(nextDelayMs)
+                }
+                if (!isActive || !_isScreenInteractive.value) {
+                    break
+                }
+                syncTimerTick()
+            }
+        }
+    }
+
+    fun syncTimerTick(nowMillis: Long = System.currentTimeMillis()) {
+        ensureDailyRollover(nowMillis)
+        var current = _focusSession.value
+        if (!current.isRunning) return
+
+        // Throttle fallback call polling to every 4s (OS PhoneStateListener / broadcasts push instantly)
+        if (current.isLockdownMode && current.releaseLockdownOnCall &&
+            (lastCallPollMillis == 0L || (nowMillis - lastCallPollMillis) >= 4000L || nowMillis < lastCallPollMillis)
+        ) {
+            lastCallPollMillis = nowMillis
+            if (isDeviceInCall()) {
+                releaseLockdownForIncomingCall()
+                current = _focusSession.value
+            }
+        }
+
+        // Throttle fallback WhatsApp poll to every 4s (NotificationListener pushes immediately on post)
+        if (current.isLockdownMode &&
+            current.releaseLockdownOnWhatsApp &&
+            (lastWhatsAppPollMillis == 0L || (nowMillis - lastWhatsAppPollMillis) >= 4000L || nowMillis < lastWhatsAppPollMillis)
+        ) {
+            lastWhatsAppPollMillis = nowMillis
+            if (WhatsAppNotificationListenerService.hasRecentWhatsAppNotificationSince(current.startedAtMillis)) {
+                releaseLockdownForWhatsAppNotification()
+                current = _focusSession.value
+            }
+        }
+
+        if (current.isPaused) return
+
+        val millisLeft = current.stintEndTimeMillis - nowMillis
+        val secsLeft = ((millisLeft + 999L) / 1000L).toInt().coerceAtLeast(0)
+        if (secsLeft <= 0) {
+            completeFocusStintNaturally(current)
+            tickerJob?.cancel()
+            tickerJob = null
+        } else if (secsLeft != current.remainingSeconds) {
+            _focusSession.value = current.copy(remainingSeconds = secsLeft)
+        }
+    }
+
+    private fun isDeviceInCall(): Boolean {
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val audioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+            val hasPhonePerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE
+            ) == PackageManager.PERMISSION_GRANTED
+            val callState = if (hasPhonePerm) {
+                val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+                @Suppress("DEPRECATION")
+                tm?.callState ?: TelephonyManager.CALL_STATE_IDLE
+            } else {
+                TelephonyManager.CALL_STATE_IDLE
+            }
+            isCallOngoingOrRinging(callState, audioMode)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun releaseLockdownForIncomingCall() {
+        val current = _focusSession.value
+        if (current.isRunning && current.isLockdownMode && current.releaseLockdownOnCall) {
+            _focusSession.value = current.copy(
+                isLockdownMode = false,
+                lockdownReleasedForCall = true,
+                isLockdownCompleted = false
+            )
+        }
+    }
+
+    fun releaseLockdownForWhatsAppNotification() {
+        val current = _focusSession.value
+        if (current.isRunning && current.isLockdownMode && current.releaseLockdownOnWhatsApp) {
+            _focusSession.value = current.copy(
+                isLockdownMode = false,
+                lockdownReleasedForWhatsApp = true,
+                isLockdownCompleted = false
+            )
+        }
+    }
+
+    fun reEnableLockdownMode() {
+        val current = _focusSession.value
+        if (current.isRunning && !current.isLockdownMode) {
+            _focusSession.value = current.copy(
+                isLockdownMode = true,
+                lockdownReleasedForCall = false,
+                lockdownReleasedForWhatsApp = false
+            )
+        }
+    }
+
+    private fun completeFocusStintNaturally(session: FocusSession) {
+        val multiplier = _focusProgress.value.currentIntensity.focusMultiplier
+        val pts = (session.durationMinutes * 1.5f * multiplier).toInt().coerceAtLeast(15)
+        awardFocusPoints(pts, "Focus Session Completed (${session.durationMinutes} min)", "SESSION")
+        val now = System.currentTimeMillis()
+        recordFocusHistoryEntry(
+            FocusTimerHistoryEntry(
+                id = "FH_${now}_${_focusHistory.value.size + 1}",
+                startedAtMillis = if (session.startedAtMillis > 0L) session.startedAtMillis else (now - session.totalSeconds * 1000L),
+                endedAtMillis = now,
+                intendedDurationSeconds = session.totalSeconds,
+                actualDurationSeconds = session.totalSeconds,
+                modeTitle = session.mode.title,
+                isLockdownMode = session.isLockdownMode,
+                completedNaturally = true,
+                earnedPoints = pts
+            )
+        )
+        _focusSession.value = session.copy(
+            isRunning = false,
+            isPaused = false,
+            remainingSeconds = 0,
+            isLockdownCompleted = session.isLockdownMode,
+            lastEarnedPoints = pts
+        )
+    }
+
+    fun acknowledgeLockdownCompletion() {
+        val current = _focusSession.value
+        if (current.isLockdownCompleted || !current.isRunning) {
+            _focusSession.value = FocusSession(emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses)
+        }
+    }
+
+    fun pauseFocusSession() {
+        tickerJob?.cancel()
+        tickerJob = null
+        val s = _focusSession.value
+        if (s.isRunning && !s.isPaused) {
+            val millisLeft = s.stintEndTimeMillis - System.currentTimeMillis()
+            val secsLeft = ((millisLeft + 999L) / 1000L).toInt().coerceAtLeast(0)
+            _focusSession.value = s.copy(isPaused = true, remainingSeconds = secsLeft)
+        }
+    }
+
+    fun resumeFocusSession() {
+        val s = _focusSession.value
+        if (s.isRunning && s.isPaused) {
+            val newEnd = System.currentTimeMillis() + s.remainingSeconds * 1000L
+            lastCallPollMillis = 0L
+            lastWhatsAppPollMillis = 0L
+            _focusSession.value = s.copy(isPaused = false, stintEndTimeMillis = newEnd)
+            _isScreenInteractive.value = queryDeviceInteractive()
+            startTicker()
+        }
+    }
+
+    fun stopFocusSession() {
+        tickerJob?.cancel()
+        tickerJob = null
+        val s = _focusSession.value
+        if (s.isRunning) {
+            val now = System.currentTimeMillis()
+            val liveRemainingSecs = if (s.isPaused) {
+                s.remainingSeconds
+            } else {
+                val millisLeft = (s.stintEndTimeMillis - now).coerceAtLeast(0L)
+                (millisLeft / 1000L).toInt().coerceIn(0, s.totalSeconds)
+            }
+            val elapsedByRemaining = (s.totalSeconds - liveRemainingSecs).coerceIn(0, s.totalSeconds)
+            val elapsedByClock = if (s.startedAtMillis > 0L) {
+                ((now - s.startedAtMillis) / 1000L).toInt().coerceIn(0, s.totalSeconds)
+            } else {
+                0
+            }
+            val actualSeconds = maxOf(elapsedByRemaining, elapsedByClock)
+            val completedMinutes = actualSeconds / 60
+            var earnedPts = 0
+            if (completedMinutes >= 1) {
+                earnedPts = (completedMinutes * 1.5f * _focusProgress.value.currentIntensity.focusMultiplier).toInt().coerceAtLeast(5)
+                awardFocusPoints(earnedPts, "Focus Session ($completedMinutes min)", "SESSION")
+            }
+            recordFocusHistoryEntry(
+                FocusTimerHistoryEntry(
+                    id = "FH_${now}_${_focusHistory.value.size + 1}",
+                    startedAtMillis = if (s.startedAtMillis > 0L) s.startedAtMillis else now,
+                    endedAtMillis = now,
+                    intendedDurationSeconds = s.totalSeconds,
+                    actualDurationSeconds = actualSeconds,
+                    modeTitle = s.mode.title,
+                    isLockdownMode = s.isLockdownMode || s.lockdownReleasedForCall || s.lockdownReleasedForWhatsApp,
+                    completedNaturally = false,
+                    earnedPoints = earnedPts
+                )
+            )
+        }
+        _focusSession.value = FocusSession(
+            emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
+        )
+    }
+
+    fun toggleHistorySortOrder() {
+        _historySortOrder.value = when (_historySortOrder.value) {
+            HistoryDateSortOrder.NEWEST_FIRST -> HistoryDateSortOrder.OLDEST_FIRST
+            HistoryDateSortOrder.OLDEST_FIRST -> HistoryDateSortOrder.NEWEST_FIRST
+        }
+    }
+
+    fun setHistorySortOrder(order: HistoryDateSortOrder) {
+        _historySortOrder.value = order
+    }
+
+    fun recordFocusHistoryEntry(entry: FocusTimerHistoryEntry) {
+        val updated = _focusHistory.value + entry
+        _focusHistory.value = updated
+        saveFocusHistoryToPrefs(updated)
+        syncStreakFromFocusHistory()
+    }
+
+    fun clearFocusHistory() {
+        _focusHistory.value = emptyList()
+        saveFocusHistoryToPrefs(emptyList())
+        syncStreakFromFocusHistory()
+    }
+
+    private fun loadFocusHistoryFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_focus_history_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("history_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<FocusTimerHistoryEntry>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    FocusTimerHistoryEntry(
+                        id = obj.optString("id", "FH_$i"),
+                        startedAtMillis = obj.optLong("startedAtMillis", 0L),
+                        endedAtMillis = obj.optLong("endedAtMillis", 0L),
+                        intendedDurationSeconds = obj.optInt("intendedDurationSeconds", 0),
+                        actualDurationSeconds = obj.optInt("actualDurationSeconds", 0),
+                        modeTitle = obj.optString("modeTitle", "Deep Work"),
+                        isLockdownMode = obj.optBoolean("isLockdownMode", false),
+                        completedNaturally = obj.optBoolean("completedNaturally", false),
+                        earnedPoints = obj.optInt("earnedPoints", 0)
+                    )
+                )
+            }
+            _focusHistory.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveFocusHistoryToPrefs(entries: List<FocusTimerHistoryEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", entry.id)
+                        put("startedAtMillis", entry.startedAtMillis)
+                        put("endedAtMillis", entry.endedAtMillis)
+                        put("intendedDurationSeconds", entry.intendedDurationSeconds)
+                        put("actualDurationSeconds", entry.actualDurationSeconds)
+                        put("modeTitle", entry.modeTitle)
+                        put("isLockdownMode", entry.isLockdownMode)
+                        put("completedNaturally", entry.completedNaturally)
+                        put("earnedPoints", entry.earnedPoints)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_focus_history_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("history_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun recordDistractingAppOpen(
+        packageName: String,
+        appName: String,
+        categoryLabel: String,
+        usageSecondsDelta: Int = 0,
+        eventTimeMillis: Long = System.currentTimeMillis()
+    ) {
+        val prevEvent = lastAppOpenEventMillis[packageName] ?: 0L
+        if (usageSecondsDelta == 0 && (eventTimeMillis - prevEvent) in 0L..2500L) {
+            return
+        }
+        lastAppOpenEventMillis[packageName] = eventTimeMillis
+
+        val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(eventTimeMillis))
+        val current = _distractingAppUsageHistory.value.toMutableList()
+        val idx = current.indexOfFirst { it.dateKey == dateKey && it.packageName == packageName }
+        if (idx >= 0) {
+            val existing = current[idx]
+            current[idx] = existing.copy(
+                openCount = existing.openCount + 1,
+                usageSeconds = existing.usageSeconds + usageSecondsDelta.coerceAtLeast(0),
+                timestampMillis = maxOf(existing.timestampMillis, eventTimeMillis)
+            )
+        } else {
+            current.add(
+                DistractingAppDailyUsage(
+                    id = "OPEN_${dateKey}_$packageName",
+                    dateKey = dateKey,
+                    timestampMillis = eventTimeMillis,
+                    packageName = packageName,
+                    appName = appName,
+                    categoryLabel = categoryLabel,
+                    openCount = 1,
+                    usageSeconds = usageSecondsDelta.coerceAtLeast(0)
+                )
+            )
+        }
+        _distractingAppUsageHistory.value = current
+        saveDistractingUsageToPrefs(current)
+    }
+
+    fun upsertDistractingAppUsage(entry: DistractingAppDailyUsage) {
+        val current = _distractingAppUsageHistory.value.toMutableList()
+        val idx = current.indexOfFirst { it.dateKey == entry.dateKey && it.packageName == entry.packageName }
+        if (idx >= 0) {
+            current[idx] = entry
+        } else {
+            current.add(entry)
+        }
+        _distractingAppUsageHistory.value = current
+        saveDistractingUsageToPrefs(current)
+    }
+
+    fun clearDistractingAppUsage() {
+        lastAppOpenEventMillis.clear()
+        _distractingAppUsageHistory.value = emptyList()
+        saveDistractingUsageToPrefs(emptyList())
+    }
+
+    fun upsertDailyScreenTime(entry: DailyDeviceScreenTimeEntry) {
+        mergeDailyScreenTimeEntries(listOf(entry), 0)
+    }
+
+    fun clearDailyScreenTimeHistory() {
+        _dailyScreenTimeHistory.value = emptyList()
+        saveDailyScreenTimeToPrefs(emptyList())
+    }
+
+    fun upsertAllAppDailyUsage(entry: AppScreenTimeDailyEntry) {
+        mergeAllAppDailyUsageEntries(listOf(entry))
+    }
+
+    fun clearAllAppDailyUsage() {
+        _allAppDailyUsageHistory.value = emptyList()
+        saveAllAppDailyUsageToPrefs(emptyList())
+    }
+
+    private fun mergeAllAppDailyUsageEntries(incomingEntries: List<AppScreenTimeDailyEntry>) {
+        if (incomingEntries.isEmpty()) return
+        val mergedByKey = linkedMapOf<Pair<String, String>, AppScreenTimeDailyEntry>()
+        for (existing in _allAppDailyUsageHistory.value) {
+            if (existing.dateKey.isNotBlank() && existing.packageName.isNotBlank()) {
+                mergedByKey[existing.dateKey to existing.packageName] = existing
+            }
+        }
+        for (incoming in incomingEntries) {
+            if (incoming.dateKey.isBlank() || incoming.packageName.isBlank()) continue
+            val key = incoming.dateKey to incoming.packageName
+            val prev = mergedByKey[key]
+            mergedByKey[key] = if (prev != null) {
+                incoming.copy(
+                    usageSeconds = maxOf(prev.usageSeconds, incoming.usageSeconds.coerceAtLeast(0)),
+                    openCount = maxOf(prev.openCount, incoming.openCount.coerceAtLeast(0)),
+                    timestampMillis = maxOf(prev.timestampMillis, incoming.timestampMillis)
+                )
+            } else {
+                incoming
+            }
+        }
+
+        val cutoffDateKey = java.time.LocalDate.now().minusDays(90L).toString()
+        val updated = mergedByKey.values
+            .filter { it.dateKey >= cutoffDateKey }
+            .sortedWith(
+                compareByDescending<AppScreenTimeDailyEntry> { it.dateKey }
+                    .thenByDescending { it.usageSeconds }
+            )
+        if (updated != _allAppDailyUsageHistory.value) {
+            _allAppDailyUsageHistory.value = updated
+            saveAllAppDailyUsageToPrefs(updated)
+        }
+    }
+
+    private fun loadAllAppDailyUsageFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_all_app_usage_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("all_app_usage_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<AppScreenTimeDailyEntry>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dateKey = obj.optString("dateKey", "")
+                val pkg = obj.optString("packageName", "")
+                if (dateKey.isNotEmpty() && pkg.isNotEmpty()) {
+                    val catName = obj.optString("category", AppCategory.UTILITY.name)
+                    val category = AppCategory.values().firstOrNull { it.name == catName }
+                        ?: AppCategory.UTILITY
+                    parsed.add(
+                        AppScreenTimeDailyEntry(
+                            dateKey = dateKey,
+                            timestampMillis = obj.optLong("timestampMillis", 0L),
+                            packageName = pkg,
+                            appName = obj.optString("appName", pkg),
+                            category = category,
+                            usageSeconds = obj.optInt("usageSeconds", 0).coerceAtLeast(0),
+                            openCount = obj.optInt("openCount", 0).coerceAtLeast(0)
+                        )
+                    )
+                }
+            }
+            _allAppDailyUsageHistory.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveAllAppDailyUsageToPrefs(entries: List<AppScreenTimeDailyEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries.take(1500)) {
+                arr.put(
+                    JSONObject().apply {
+                        put("dateKey", entry.dateKey)
+                        put("timestampMillis", entry.timestampMillis)
+                        put("packageName", entry.packageName)
+                        put("appName", entry.appName)
+                        put("category", entry.category.name)
+                        put("usageSeconds", entry.usageSeconds)
+                        put("openCount", entry.openCount)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_all_app_usage_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("all_app_usage_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setWeeklyScreenTimeGoal(
+        weeklyBudgetMinutes: Int,
+        alertAt80Percent: Boolean = _weeklyScreenTimeGoal.value.alertAt80Percent,
+        alertAt100Percent: Boolean = _weeklyScreenTimeGoal.value.alertAt100Percent
+    ) {
+        val current = _weeklyScreenTimeGoal.value
+        val updated = current.copy(
+            weeklyBudgetMinutes = weeklyBudgetMinutes.coerceIn(60, 10080),
+            alertAt80Percent = alertAt80Percent,
+            alertAt100Percent = alertAt100Percent
+        )
+        _weeklyScreenTimeGoal.value = updated
+        saveWeeklyGoalToPrefs(updated)
+        evaluateWeeklyScreenTimeBudgetAlert()
+    }
+
+    fun evaluateWeeklyScreenTimeBudgetAlert(
+        nowMillis: Long = System.currentTimeMillis()
+    ): WeeklyBudgetAlertThreshold {
+        val goal = _weeklyScreenTimeGoal.value
+        val progress = computeWeeklyBudgetProgress(
+            dailyScreenTimeEntries = _dailyScreenTimeHistory.value,
+            distractingUsage = _distractingAppUsageHistory.value,
+            todayTotalScreenTimeMinutes = _stats.value.totalScreenTimeMinutes,
+            goal = goal,
+            nowMillis = nowMillis
+        )
+        val weekKey = progress.weekStartKey
+        val notifStatus = OreoCompat.checkAllPermissions(context)
+        if (!notifStatus.hasNotificationPermission) {
+            return WeeklyBudgetAlertThreshold.NONE
+        }
+
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return WeeklyBudgetAlertThreshold.NONE
+
+        return when {
+            progress.thresholdReached == WeeklyBudgetAlertThreshold.EXCEEDED_100 &&
+                goal.alertAt100Percent &&
+                goal.lastAlerted100WeekKey != weekKey -> {
+                val updated = goal.copy(
+                    lastAlerted100WeekKey = weekKey,
+                    lastAlerted80WeekKey = if (goal.lastAlerted80WeekKey.isBlank()) weekKey else goal.lastAlerted80WeekKey
+                )
+                _weeklyScreenTimeGoal.value = updated
+                saveWeeklyGoalToPrefs(updated)
+
+                val notification = NotificationCompat.Builder(context, OreoCompat.CHANNEL_ALERTS)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("Weekly Screen Time Budget Reached")
+                    .setContentText(
+                        "You have reached ${formatSummaryMinutes(progress.usedSeconds)} of your ${formatSummaryMinutes(progress.budgetSeconds)} weekly goal."
+                    )
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .build()
+                try {
+                    notificationManager.notify(4109, notification)
+                } catch (_: Exception) {
+                }
+                WeeklyBudgetAlertThreshold.EXCEEDED_100
+            }
+
+            progress.thresholdReached == WeeklyBudgetAlertThreshold.APPROACHING_80 &&
+                goal.alertAt80Percent &&
+                goal.lastAlerted80WeekKey != weekKey -> {
+                val updated = goal.copy(lastAlerted80WeekKey = weekKey)
+                _weeklyScreenTimeGoal.value = updated
+                saveWeeklyGoalToPrefs(updated)
+
+                val notification = NotificationCompat.Builder(context, OreoCompat.CHANNEL_ALERTS)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("80% of Weekly Screen Time Used")
+                    .setContentText(
+                        "${formatSummaryMinutes(progress.remainingSeconds)} left in this week's ${formatSummaryMinutes(progress.budgetSeconds)} screen time budget."
+                    )
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .build()
+                try {
+                    notificationManager.notify(4108, notification)
+                } catch (_: Exception) {
+                }
+                WeeklyBudgetAlertThreshold.APPROACHING_80
+            }
+
+            else -> WeeklyBudgetAlertThreshold.NONE
+        }
+    }
+
+    private fun loadWeeklyGoalFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_weekly_goal_prefs", Context.MODE_PRIVATE)
+            _weeklyScreenTimeGoal.value = WeeklyScreenTimeGoal(
+                weeklyBudgetMinutes = prefs.getInt("weeklyBudgetMinutes", 1680).coerceIn(60, 10080),
+                alertAt80Percent = prefs.getBoolean("alertAt80Percent", true),
+                alertAt100Percent = prefs.getBoolean("alertAt100Percent", true),
+                lastAlerted80WeekKey = prefs.getString("lastAlerted80WeekKey", "") ?: "",
+                lastAlerted100WeekKey = prefs.getString("lastAlerted100WeekKey", "") ?: ""
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveWeeklyGoalToPrefs(goal: WeeklyScreenTimeGoal) {
+        try {
+            context.getSharedPreferences("apex_weekly_goal_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("weeklyBudgetMinutes", goal.safeBudgetMinutes)
+                .putBoolean("alertAt80Percent", goal.alertAt80Percent)
+                .putBoolean("alertAt100Percent", goal.alertAt100Percent)
+                .putString("lastAlerted80WeekKey", goal.lastAlerted80WeekKey)
+                .putString("lastAlerted100WeekKey", goal.lastAlerted100WeekKey)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun completeOnboarding(initialWeeklyGoalMinutes: Int = _weeklyScreenTimeGoal.value.safeBudgetMinutes) {
+        val safeMinutes = initialWeeklyGoalMinutes.coerceIn(60, 10080)
+        val updatedState = OnboardingState(
+            hasCompletedOnboarding = true,
+            initialWeeklyGoalMinutes = safeMinutes
+        )
+        _onboardingState.value = updatedState
+        _isOnboardingDialogOpen.value = false
+        saveOnboardingToPrefs(updatedState)
+        setWeeklyScreenTimeGoal(weeklyBudgetMinutes = safeMinutes)
+    }
+
+    fun reopenOnboarding() {
+        refreshPermissions()
+        _isOnboardingDialogOpen.value = true
+    }
+
+    fun dismissOnboarding() {
+        completeOnboarding(_weeklyScreenTimeGoal.value.safeBudgetMinutes)
+    }
+
+    private fun loadOnboardingFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_onboarding_prefs", Context.MODE_PRIVATE)
+            _onboardingState.value = OnboardingState(
+                hasCompletedOnboarding = prefs.getBoolean("hasCompletedOnboarding", false),
+                initialWeeklyGoalMinutes = prefs.getInt("initialWeeklyGoalMinutes", 1680).coerceIn(60, 10080)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveOnboardingToPrefs(state: OnboardingState) {
+        try {
+            context.getSharedPreferences("apex_onboarding_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("hasCompletedOnboarding", state.hasCompletedOnboarding)
+                .putInt("initialWeeklyGoalMinutes", state.initialWeeklyGoalMinutes)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun applyCloudRestore(payload: CloudRestorePayload) {
+        val profile = payload.profile
+        if (profile != null) {
+            setWeeklyScreenTimeGoal(
+                weeklyBudgetMinutes = profile.weeklyBudgetMinutes,
+                alertAt80Percent = profile.alertAt80Percent,
+                alertAt100Percent = profile.alertAt100Percent
+            )
+            setDailyFocusGoalMinutes(profile.dailyFocusGoalMinutes)
+            val currentProgress = _focusProgress.value
+            val restoredCareer = maxOf(currentProgress.careerPoints, profile.careerPoints.coerceAtLeast(0))
+            val restoredStreak = maxOf(currentProgress.consecutiveDayStreak, profile.currentStreakDays.coerceAtLeast(0))
+            if (restoredCareer != currentProgress.careerPoints || restoredStreak != currentProgress.consecutiveDayStreak) {
+                val updatedProgress = currentProgress.copy(
+                    careerPoints = restoredCareer,
+                    consecutiveDayStreak = restoredStreak
+                )
+                _focusProgress.value = updatedProgress
+                saveFocusProgressToPrefs(updatedProgress)
+            }
+        }
+        if (payload.dailyEntries.isNotEmpty()) {
+            mergeDailyScreenTimeEntries(payload.dailyEntries, _stats.value.totalScreenTimeMinutes)
+        }
+        if (payload.routines.isNotEmpty()) {
+            hasUserCustomizedRoutines = true
+            val existingById = _routines.value.associateBy { it.id }.toMutableMap()
+            for (restored in payload.routines) {
+                existingById[restored.id] = restored
+            }
+            val mergedRoutines = existingById.values.toList()
+            _routines.value = mergedRoutines
+            saveRoutinesToPrefs(mergedRoutines)
+        }
+    }
+
+    private fun loadDailyScreenTimeFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_daily_screentime_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("daily_screentime_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<DailyDeviceScreenTimeEntry>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val dateKey = obj.optString("dateKey", "")
+                if (dateKey.isNotEmpty()) {
+                    parsed.add(
+                        DailyDeviceScreenTimeEntry(
+                            dateKey = dateKey,
+                            timestampMillis = obj.optLong("timestampMillis", 0L),
+                            totalScreenTimeSeconds = obj.optInt("totalScreenTimeSeconds", 0).coerceAtLeast(0)
+                        )
+                    )
+                }
+            }
+            _dailyScreenTimeHistory.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveDailyScreenTimeToPrefs(entries: List<DailyDeviceScreenTimeEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries.take(90)) {
+                arr.put(
+                    JSONObject().apply {
+                        put("dateKey", entry.dateKey)
+                        put("timestampMillis", entry.timestampMillis)
+                        put("totalScreenTimeSeconds", entry.totalScreenTimeSeconds)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_daily_screentime_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("daily_screentime_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadDistractingUsageFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_app_usage_history_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("usage_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<DistractingAppDailyUsage>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    DistractingAppDailyUsage(
+                        id = obj.optString("id", "OPEN_$i"),
+                        dateKey = obj.optString("dateKey", ""),
+                        timestampMillis = obj.optLong("timestampMillis", 0L),
+                        packageName = obj.optString("packageName", ""),
+                        appName = obj.optString("appName", ""),
+                        categoryLabel = obj.optString("categoryLabel", "Social"),
+                        openCount = obj.optInt("openCount", 0),
+                        usageSeconds = obj.optInt("usageSeconds", 0)
+                    )
+                )
+            }
+            _distractingAppUsageHistory.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveDistractingUsageToPrefs(entries: List<DistractingAppDailyUsage>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", entry.id)
+                        put("dateKey", entry.dateKey)
+                        put("timestampMillis", entry.timestampMillis)
+                        put("packageName", entry.packageName)
+                        put("appName", entry.appName)
+                        put("categoryLabel", entry.categoryLabel)
+                        put("openCount", entry.openCount)
+                        put("usageSeconds", entry.usageSeconds)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_app_usage_history_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("usage_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun onForegroundAppChanged(packageName: String?) {
+        if (_currentForegroundPackage.value != packageName) {
+            _currentForegroundPackage.value = packageName
+        }
+    }
+
+    fun evaluateExternalAppLaunch(app: AppItem): BlockDecision {
+        onForegroundAppChanged(app.packageName)
+        knownBlockedApps[app.packageName] = app
+        val isSnoozed = isAppSnoozed(app.packageName)
+        if (app.isDistracting && !isSnoozed) {
+            recordDistractingAppOpen(
+                packageName = app.packageName,
+                appName = app.appName,
+                categoryLabel = app.category.displayName
+            )
+        }
+        val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        if (decision.shouldBlock) {
+            _isTimeLimitReblock.value = false
+            _simulatedForegroundApp.value = app
+            _activeBlockDecision.value = decision
+        }
+        return decision
+    }
+
+    fun simulateLaunchApp(app: AppItem) {
+        knownBlockedApps[app.packageName] = app
+        if (app.isDistracting) {
+            recordDistractingAppOpen(
+                packageName = app.packageName,
+                appName = app.appName,
+                categoryLabel = app.category.displayName
+            )
+        }
+        _isTimeLimitReblock.value = false
+        _simulatedForegroundApp.value = app
+        val isSnoozed = isAppSnoozed(app.packageName)
+        val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        _activeBlockDecision.value = decision
+    }
+
+    fun dismissSimulation() {
+        _isTimeLimitReblock.value = false
+        _simulatedForegroundApp.value = null
+        _activeBlockDecision.value = null
+    }
+
+    fun grantTemporaryBreak(
+        packageName: String,
+        minutes: Int = 5,
+        reason: String = "Quick Check",
+        fromInAppSimulation: Boolean = false
+    ) {
+        val clampedMins = minutes.coerceIn(1, 180)
+        val durationMillis = clampedMins * 60_000L
+        grantTemporaryUnlockDuration(
+            packageName = packageName,
+            durationMillis = durationMillis,
+            reason = reason,
+            loggedMinutes = clampedMins,
+            fromInAppSimulation = fromInAppSimulation
+        )
+    }
+
+    fun grantTemporaryUnlockDuration(
+        packageName: String,
+        durationMillis: Long,
+        reason: String = "Quick Check",
+        loggedMinutes: Int = ((durationMillis / 60_000L).toInt()).coerceAtLeast(1),
+        fromInAppSimulation: Boolean = false
+    ) {
+        if (packageName.isBlank()) {
+            dismissSimulation()
+            return
+        }
+        ensureDailyRollover()
+        val cleanReason = reason.trim().ifEmpty { "Quick Check" }
+        recordUnlockReasonLog(
+            packageName = packageName,
+            reason = cleanReason,
+            durationMinutes = loggedMinutes.coerceAtLeast(1)
+        )
+
+        val safeDuration = durationMillis.coerceAtLeast(1L)
+        val expireTime = System.currentTimeMillis() + safeDuration
+        val map = _snoozedApps.value.toMutableMap()
+        map[packageName] = expireTime
+        _snoozedApps.value = map
+
+        val curPasses = _focusProgress.value.emergencySnoozePasses
+        val nextPasses = (curPasses - 1).coerceAtLeast(0)
+        if (curPasses > 0) {
+            _focusProgress.value = _focusProgress.value.copy(
+                emergencySnoozePasses = nextPasses
+            )
+            saveFocusProgressToPrefs(_focusProgress.value)
+        }
+        _focusSession.value = _focusSession.value.copy(
+            emergencySnoozePassesRemaining = nextPasses
+        )
+        dismissSimulation()
+
+        try {
+            OreoCompat.startForegroundServiceCompat(
+                context,
+                Intent(context, OpalBlockerService::class.java)
+            )
+        } catch (_: Exception) {
+        }
+
+        unlockExpiryJobs[packageName]?.cancel()
+        unlockExpiryJobs[packageName] = repositoryScope.launch {
+            delay(safeDuration)
+            handleUnlockExpired(packageName, fromInAppSimulation)
+        }
+    }
+
+    private fun recordUnlockReasonLog(
+        packageName: String,
+        reason: String,
+        durationMinutes: Int
+    ) {
+        val now = System.currentTimeMillis()
+        val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now))
+        val appName = _apps.value.firstOrNull { it.packageName == packageName }?.appName
+            ?: knownBlockedApps[packageName]?.appName
+            ?: packageName.substringAfterLast('.').replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+            }
+        val entry = AppUnlockReasonLog(
+            id = "URLOG_${now}_${_unlockReasonLogs.value.size + 1}",
+            timestampMillis = now,
+            dateKey = dateKey,
+            packageName = packageName,
+            appName = appName,
+            reason = reason,
+            durationMinutes = durationMinutes
+        )
+        val updated = listOf(entry) + _unlockReasonLogs.value
+        _unlockReasonLogs.value = updated
+        saveUnlockReasonsToPrefs(updated)
+    }
+
+    fun clearUnlockReasonLogs() {
+        _unlockReasonLogs.value = emptyList()
+        saveUnlockReasonsToPrefs(emptyList())
+    }
+
+    private fun loadUnlockReasonsFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_unlock_reasons_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("unlock_reasons_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableListOf<AppUnlockReasonLog>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                parsed.add(
+                    AppUnlockReasonLog(
+                        id = obj.optString("id", "URLOG_$i"),
+                        timestampMillis = obj.optLong("timestampMillis", 0L),
+                        dateKey = obj.optString("dateKey", ""),
+                        packageName = obj.optString("packageName", ""),
+                        appName = obj.optString("appName", ""),
+                        reason = obj.optString("reason", "Quick Check"),
+                        durationMinutes = obj.optInt("durationMinutes", 5).coerceAtLeast(1)
+                    )
+                )
+            }
+            _unlockReasonLogs.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveUnlockReasonsToPrefs(entries: List<AppUnlockReasonLog>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries.take(300)) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", entry.id)
+                        put("timestampMillis", entry.timestampMillis)
+                        put("dateKey", entry.dateKey)
+                        put("packageName", entry.packageName)
+                        put("appName", entry.appName)
+                        put("reason", entry.reason)
+                        put("durationMinutes", entry.durationMinutes)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_unlock_reasons_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("unlock_reasons_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleUnlockExpired(packageName: String, fromInAppSimulation: Boolean) {
+        unlockExpiryJobs.remove(packageName)
+        val updatedMap = _snoozedApps.value.toMutableMap()
+        updatedMap.remove(packageName)
+        _snoozedApps.value = updatedMap
+
+        val targetApp = _apps.value.firstOrNull { it.packageName == packageName }
+            ?: knownBlockedApps[packageName]
+            ?: return
+
+        val decision = AppBlockerEngine.evaluate(
+            app = targetApp,
+            session = _focusSession.value,
+            routines = _routines.value,
+            isSnoozed = false
+        )
+        if (!decision.shouldBlock) return
+
+        val externalForegroundPkg = _currentForegroundPackage.value
+            ?: usageStatsHelper.getCurrentForegroundPackage()
+        val isUserInTargetApp = externalForegroundPkg == packageName
+
+        val reblockDecision = decision.copy(
+            reason = "Unlock time expired — ${decision.reason}"
+        )
+
+        if (fromInAppSimulation || isUserInTargetApp || externalForegroundPkg == null) {
+            _isTimeLimitReblock.value = true
+            _simulatedForegroundApp.value = targetApp
+            _activeBlockDecision.value = reblockDecision
+            if (!fromInAppSimulation || isUserInTargetApp) {
+                _launchExternalBlockerEvent.tryEmit(targetApp)
+            }
+        }
+    }
+
+    fun isAppSnoozed(packageName: String): Boolean {
+        val expiry = _snoozedApps.value[packageName] ?: return false
+        if (System.currentTimeMillis() < expiry) {
+            return true
+        }
+        val map = _snoozedApps.value.toMutableMap()
+        if (map.remove(packageName) != null) {
+            _snoozedApps.value = map
+        }
+        return false
+    }
+
+    fun setFocusIntensity(intensity: FocusIntensity) {
+        val updated = _focusProgress.value.copy(currentIntensity = intensity)
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated)
+    }
+
+    fun setDailyGoalPoints(points: Int) {
+        val updated = _focusProgress.value.copy(dailyGoalPoints = points)
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated)
+    }
+
+    fun setDailyFocusGoalMinutes(minutes: Int) {
+        val safeMinutes = minutes.coerceIn(5, 360)
+        val updated = _focusProgress.value.copy(dailyFocusGoalMinutes = safeMinutes)
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated)
+        syncStreakFromFocusHistory()
+    }
+
+    fun syncStreakFromFocusHistory(nowMillis: Long = System.currentTimeMillis()) {
+        val summary = computeFocusDurationStreak(
+            focusEntries = _focusHistory.value,
+            dailyGoalMinutes = _focusProgress.value.dailyFocusGoalMinutes,
+            nowMillis = nowMillis
+        )
+        if (_focusProgress.value.consecutiveDayStreak != summary.currentStreakDays) {
+            val updated = _focusProgress.value.copy(
+                consecutiveDayStreak = summary.currentStreakDays
+            )
+            _focusProgress.value = updated
+            saveFocusProgressToPrefs(updated)
+        }
+    }
+
+    fun completeDailyGoal(bonusPoints: Int = 25) {
+        awardFocusPoints(bonusPoints, "Daily Clarity Goal Achieved", "GOAL")
+    }
+
+    fun ensureDailyRollover(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val todayKey = if (cachedRolloverDateKey.isNotEmpty() &&
+            nowMillis in cachedRolloverDayStartMs until cachedRolloverDayEndMs
+        ) {
+            cachedRolloverDateKey
+        } else {
+            val cal = java.util.Calendar.getInstance().apply {
+                timeInMillis = nowMillis
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val computedKey = currentLocalDateKey(nowMillis)
+            cachedRolloverDayStartMs = cal.timeInMillis
+            cachedRolloverDayEndMs = cachedRolloverDayStartMs + 24L * 60L * 60L * 1000L
+            cachedRolloverDateKey = computedKey
+            computedKey
+        }
+        val current = _focusProgress.value
+        if (current.dailyResetDateKey == todayKey) {
+            return false
+        }
+        val updatedCheckIn = if (current.hasClaimedDailyCheckInToday(nowMillis)) {
+            current.lastCheckInTimestamp
+        } else {
+            0L
+        }
+        val updated = current.copy(
+            pointsEarnedToday = 0,
+            emergencySnoozePasses = DEFAULT_DAILY_BREAK_PASSES,
+            lastCheckInTimestamp = updatedCheckIn,
+            dailyResetDateKey = todayKey
+        )
+        _focusProgress.value = updated
+        _focusSession.value = _focusSession.value.copy(
+            emergencySnoozePassesRemaining = DEFAULT_DAILY_BREAK_PASSES
+        )
+        saveFocusProgressToPrefs(updated, nowMillis)
+        syncStreakFromFocusHistory(nowMillis)
+        return true
+    }
+
+    fun claimDailyCheckIn(nowMillis: Long = System.currentTimeMillis()) {
+        ensureDailyRollover(nowMillis)
+        val current = _focusProgress.value
+        if (current.hasClaimedDailyCheckInToday(nowMillis)) {
+            return
+        }
+        awardFocusPoints(30, "Daily Focus Check-In Completed", "STREAK", nowMillis)
+        val updated = _focusProgress.value.copy(
+            lastCheckInTimestamp = nowMillis,
+            dailyResetDateKey = currentLocalDateKey(nowMillis)
+        )
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated, nowMillis)
+    }
+
+    fun awardFocusPoints(
+        points: Int,
+        reason: String,
+        category: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        ensureDailyRollover(nowMillis)
+        val current = _focusProgress.value
+        val newEvent = FocusPointEvent(
+            id = "EVT_$nowMillis",
+            timestamp = nowMillis,
+            pointsDelta = points,
+            reason = reason,
+            category = category
+        )
+        val newCareer = (current.careerPoints + points).coerceAtLeast(0)
+        val newToday = (current.pointsEarnedToday + points).coerceAtLeast(0)
+        val updatedMilestones = current.milestones.map { m ->
+            val unlocked = when (m.id) {
+                "M1" -> m.isUnlocked || category == "SESSION"
+                "M2" -> m.isUnlocked || newToday >= current.dailyGoalPoints
+                "M3" -> m.isUnlocked || newCareer >= 250
+                "M4" -> m.isUnlocked || newCareer >= 1500
+                else -> m.isUnlocked
+            }
+            m.copy(isUnlocked = unlocked)
+        }
+        val updated = current.copy(
+            careerPoints = newCareer,
+            pointsEarnedToday = newToday,
+            milestones = updatedMilestones,
+            recentPointEvents = listOf(newEvent) + current.recentPointEvents.take(9),
+            dailyResetDateKey = currentLocalDateKey(nowMillis)
+        )
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated, nowMillis)
+    }
+
+    private fun loadFocusProgressFromPrefs(nowMillis: Long = System.currentTimeMillis()) {
+        try {
+            val prefs = context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+            val todayKey = currentLocalDateKey(nowMillis)
+            if (!prefs.contains("careerPoints")) {
+                _focusProgress.value = FocusProgressState(dailyResetDateKey = todayKey)
+                return
+            }
+            val storedTodayKey = prefs.getString("dailyResetDateKey", null)
+                ?: prefs.getString("pointsTodayDateKey", todayKey)
+                ?: todayKey
+            val isSameDay = storedTodayKey == todayKey
+            val todayPoints = if (isSameDay) prefs.getInt("pointsEarnedToday", 0) else 0
+            val career = prefs.getInt("careerPoints", 0)
+            val dailyGoal = prefs.getInt("dailyGoalPoints", 100)
+            val dailyFocusGoalMins = prefs.getInt("dailyFocusGoalMinutes", 30).coerceIn(5, 360)
+            val streak = prefs.getInt("consecutiveDayStreak", 0)
+            val rawLastCheckIn = prefs.getLong("lastCheckInTimestamp", 0L)
+            val lastCheckIn = if (isSameDay) rawLastCheckIn else 0L
+            val snoozePasses = if (isSameDay) {
+                prefs.getInt("emergencySnoozePasses", DEFAULT_DAILY_BREAK_PASSES).coerceIn(0, DEFAULT_DAILY_BREAK_PASSES)
+            } else {
+                DEFAULT_DAILY_BREAK_PASSES
+            }
+            val intensityName = prefs.getString("currentIntensity", FocusIntensity.STANDARD.name)
+            val intensity = FocusIntensity.values().firstOrNull { it.name == intensityName }
+                ?: FocusIntensity.STANDARD
+
+            val eventsRaw = prefs.getString("recentPointEvents", null)
+            val parsedEvents = mutableListOf<FocusPointEvent>()
+            if (eventsRaw != null) {
+                val arr = JSONArray(eventsRaw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    parsedEvents.add(
+                        FocusPointEvent(
+                            id = obj.optString("id", "EVT_$i"),
+                            timestamp = obj.optLong("timestamp", 0L),
+                            pointsDelta = obj.optInt("pointsDelta", 0),
+                            reason = obj.optString("reason", ""),
+                            category = obj.optString("category", "GOAL")
+                        )
+                    )
+                }
+            }
+
+            val loadedState = FocusProgressState(
+                careerPoints = career,
+                pointsEarnedToday = todayPoints,
+                dailyGoalPoints = dailyGoal,
+                dailyFocusGoalMinutes = dailyFocusGoalMins,
+                consecutiveDayStreak = streak,
+                currentIntensity = intensity,
+                milestones = defaultMilestones.map { m ->
+                    val unlocked = when (m.id) {
+                        "M1" -> parsedEvents.any { it.category == "SESSION" }
+                        "M2" -> todayPoints >= dailyGoal
+                        "M3" -> career >= 250
+                        "M4" -> career >= 1500
+                        else -> false
+                    }
+                    m.copy(isUnlocked = unlocked)
+                },
+                recentPointEvents = parsedEvents,
+                lastCheckInTimestamp = lastCheckIn,
+                emergencySnoozePasses = snoozePasses,
+                dailyResetDateKey = todayKey
+            )
+            _focusProgress.value = loadedState
+            _focusSession.value = _focusSession.value.copy(
+                emergencySnoozePassesRemaining = snoozePasses
+            )
+            if (!isSameDay) {
+                saveFocusProgressToPrefs(loadedState, nowMillis)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveFocusProgressToPrefs(
+        state: FocusProgressState,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        try {
+            val todayKey = state.dailyResetDateKey.ifBlank { currentLocalDateKey(nowMillis) }
+            val eventsArr = JSONArray()
+            for (evt in state.recentPointEvents) {
+                eventsArr.put(
+                    JSONObject().apply {
+                        put("id", evt.id)
+                        put("timestamp", evt.timestamp)
+                        put("pointsDelta", evt.pointsDelta)
+                        put("reason", evt.reason)
+                        put("category", evt.category)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("careerPoints", state.careerPoints)
+                .putInt("pointsEarnedToday", state.pointsEarnedToday)
+                .putString("pointsTodayDateKey", todayKey)
+                .putString("dailyResetDateKey", todayKey)
+                .putInt("dailyGoalPoints", state.dailyGoalPoints)
+                .putInt("dailyFocusGoalMinutes", state.dailyFocusGoalMinutes)
+                .putInt("consecutiveDayStreak", state.consecutiveDayStreak)
+                .putLong("lastCheckInTimestamp", state.lastCheckInTimestamp)
+                .putInt("emergencySnoozePasses", state.emergencySnoozePasses)
+                .putString("currentIntensity", state.currentIntensity.name)
+                .putString("recentPointEvents", eventsArr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun createDefaultRoutines(): List<Routine> {
+        return listOf(
+            Routine(
+                id = "R1",
+                name = "Morning Deep Work Block",
+                category = RoutineCategory.DEEP_WORK,
+                difficulty = RoutineDifficulty.STRICT,
+                isEnabled = true,
+                startHour = 9,
+                startMinute = 0,
+                endHour = 12,
+                endMinute = 0,
+                daysOfWeek = setOf(1, 2, 3, 4, 5),
+                blockedAppPackageNames = emptySet()
+            ),
+            Routine(
+                id = "R2",
+                name = "Bedtime Curfew Lock",
+                category = RoutineCategory.BEDTIME,
+                difficulty = RoutineDifficulty.BALANCED,
+                isEnabled = true,
+                startHour = 22,
+                startMinute = 30,
+                endHour = 7,
+                endMinute = 0,
+                daysOfWeek = setOf(1, 2, 3, 4, 5, 6, 7),
+                blockedAppPackageNames = emptySet()
+            ),
+            Routine(
+                id = "R3",
+                name = "Weekend Social Detox",
+                category = RoutineCategory.WEEKEND_DETOX,
+                difficulty = RoutineDifficulty.BALANCED,
+                isEnabled = false,
+                startHour = 14,
+                startMinute = 0,
+                endHour = 18,
+                endMinute = 0,
+                daysOfWeek = setOf(6, 7),
+                blockedAppPackageNames = emptySet()
+            )
+        )
+    }
+}

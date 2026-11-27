@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "User focus goals, weekly screen-time budget settings, streak summary, and cloud sync metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional user display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email address."
+        },
+        "weeklyBudgetMinutes": {
+          "type": "integer",
+          "description": "Weekly screen-time budget goal in minutes."
+        },
+        "alertAt80Percent": {
+          "type": "boolean",
+          "description": "Whether to notify when weekly screen time crosses 80% of budget."
+        },
+        "alertAt100Percent": {
+          "type": "boolean",
+          "description": "Whether to notify when weekly screen time reaches 100% of budget."
+        },
+        "dailyFocusGoalMinutes": {
+          "type": "integer",
+          "description": "Daily focus streak duration goal in minutes."
+        },
+        "careerPoints": {
+          "type": "integer",
+          "description": "Accumulated Flowstate focus points."
+        },
+        "currentStreakDays": {
+          "type": "integer",
+          "description": "Current consecutive day streak."
+        },
+        "lastSyncedDevice": {
+          "type": "string",
+          "description": "Optional label of the most recently synced device."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": [
+        "userId",
+        "weeklyBudgetMinutes",
+        "alertAt80Percent",
+        "alertAt100Percent",
+        "dailyFocusGoalMinutes",
+        "careerPoints",
+        "currentStreakDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyScreenTimeCloudDoc": {
+      "title": "DailyScreenTimeCloudDoc",
+      "description": "Daily cumulative device screen-time and focus telemetry snapshot keyed by yyyy-MM-dd.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the document owner."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "ISO local date key yyyy-MM-dd."
+        },
+        "totalScreenTimeSeconds": {
+          "type": "integer",
+          "description": "Total cumulative device screen time for the date in seconds."
+        },
+        "focusActualSeconds": {
+          "type": "integer",
+          "description": "Actual focused duration completed on the date in seconds."
+        },
+        "focusIntendedSeconds": {
+          "type": "integer",
+          "description": "Intended focus duration started on the date in seconds."
+        },
+        "totalAppOpens": {
+          "type": "integer",
+          "description": "Tracked distracting app opens on the date."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "totalScreenTimeSeconds",
+        "focusActualSeconds",
+        "focusIntendedSeconds",
+        "totalAppOpens",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoutineCloudDoc": {
+      "title": "RoutineCloudDoc",
+      "description": "User-configured scheduled focus curfew routine.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the routine owner."
+        },
+        "name": {
+          "type": "string",
+          "description": "Routine display name."
+        },
+        "category": {
+          "type": "string",
+          "description": "Routine category enum name."
+        },
+        "difficulty": {
+          "type": "string",
+          "description": "Routine difficulty enum name."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the routine schedule is active."
+        },
+        "startHour": {
+          "type": "integer",
+          "description": "Start hour (0-23)."
+        },
+        "startMinute": {
+          "type": "integer",
+          "description": "Start minute (0-59)."
+        },
+        "endHour": {
+          "type": "integer",
+          "description": "End hour (0-23)."
+        },
+        "endMinute": {
+          "type": "integer",
+          "description": "End minute (0-59)."
+        },
+        "daysOfWeek": {
+          "type": "array",
+          "description": "Bounded list of active day numbers (1-7)."
+        },
+        "blockedAppPackages": {
+          "type": "array",
+          "description": "Bounded list of blocked package names for this routine."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "difficulty",
+        "enabled",
+        "startHour",
+        "startMinute",
+        "endHour",
+        "endMinute",
+        "daysOfWeek",
+        "blockedAppPackages",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserCloudProfile"
+      },
+      "description": "Per-user profile storing focus goals, weekly screen-time budgets, and sync metadata."
+    },
+    "/users/{userId}/daily_screen_time/{dateKey}": {
+      "schema": {
+        "$ref": "#/entities/DailyScreenTimeCloudDoc"
+      },
+      "description": "Per-user daily device screen-time and focus summary snapshots."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": {
+        "$ref": "#/entities/RoutineCloudDoc"
+      },
+      "description": "Per-user focus curfew routine backups."
+    }
+  }
+}
