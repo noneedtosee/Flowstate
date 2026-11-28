@@ -1,0 +1,44 @@
+name: Build Flowstate Phone & Fossil Gen 6 APKs
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Restore debug keystore
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Build Phone & Fossil Gen 6 Wear OS APKs
+        run: gradle :app:assembleDebug :wear:assembleDebug --no-daemon
+
+      - name: Upload Fossil Gen 6 Watch APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowstate-fossil-gen6-wear-apk
+          path: wear/build/outputs/apk/debug/wear-debug.apk
+
+      - name: Upload Phone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: flowstate-phone-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
