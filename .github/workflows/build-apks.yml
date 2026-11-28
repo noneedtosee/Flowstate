@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,10 +19,24 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Accept Android SDK licenses and install SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
       - name: Restore debug keystore
         run: |
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
       - name: Set up Gradle 9.3.1
@@ -29,16 +45,18 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Phone & Fossil Gen 6 Wear OS APKs
-        run: gradle :app:assembleDebug :wear:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :wear:assembleDebug --no-daemon --max-workers=2 --stacktrace
 
       - name: Upload Fossil Gen 6 Watch APK
         uses: actions/upload-artifact@v4
         with:
           name: flowstate-fossil-gen6-wear-apk
           path: wear/build/outputs/apk/debug/wear-debug.apk
+          if-no-files-found: error
 
       - name: Upload Phone APK
         uses: actions/upload-artifact@v4
         with:
           name: flowstate-phone-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
