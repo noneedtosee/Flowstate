@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
+    implementation(libs.play.services.wearable)
     // Unused Firebase AI & App Check dependencies remain commented out:
     // implementation(libs.firebase.ai)
     // implementation(libs.firebase.appcheck.recaptcha)

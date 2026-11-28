@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flowstate</string>
+    <string name="watch_ready_to_focus">Ready to focus</string>
+    <string name="watch_standalone_label">Standalone Mode</string>
+    <string name="watch_synced_label">Synced With Phone</string>
+    <string name="watch_sync_now">Sync From Phone</string>
+    <string name="watch_claim_checkin">Daily Check-In +30 PTS</string>
+    <string name="watch_checked_in">Checked In Today</string>
+</resources>

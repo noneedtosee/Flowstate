@@ -1,0 +1,158 @@
+package com.example.wearsync
+
+import android.content.Context
+import com.example.data.OpalRepository
+import com.example.model.AppItem
+import com.example.model.DailyScreenTimeStats
+import com.example.model.FocusProgressState
+import com.example.model.FocusSession
+import com.example.model.FocusTimerHistoryEntry
+import com.example.model.WeeklyScreenTimeGoal
+import com.example.model.computeFocusDurationStreak
+import com.example.model.computeWeeklyBudgetProgress
+import com.example.model.currentLocalDateKey
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+object WearablePhoneSyncManager {
+
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var pendingSyncJob: Job? = null
+
+    fun scheduleSync(context: Context, debounceMs: Long = 150L) {
+        val appContext = context.applicationContext
+        pendingSyncJob?.cancel()
+        pendingSyncJob = syncScope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
+            pushFromRepository(appContext)
+        }
+    }
+
+    fun pushFromRepository(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        try {
+            val repo = OpalRepository.getInstance(context.applicationContext)
+            val json = buildSnapshotJson(
+                session = repo.focusSession.value,
+                progress = repo.focusProgress.value,
+                stats = repo.stats.value,
+                focusHistory = repo.focusHistory.value,
+                weeklyGoal = repo.weeklyScreenTimeGoal.value,
+                dailyScreenTimeHistory = repo.dailyScreenTimeHistory.value,
+                distractingUsageHistory = repo.distractingAppUsageHistory.value,
+                apps = repo.apps.value,
+                nowMillis = nowMillis
+            )
+            pushRawSnapshot(context.applicationContext, json, nowMillis)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun buildSnapshotJson(
+        session: FocusSession,
+        progress: FocusProgressState,
+        stats: DailyScreenTimeStats,
+        focusHistory: List<FocusTimerHistoryEntry>,
+        weeklyGoal: WeeklyScreenTimeGoal,
+        dailyScreenTimeHistory: List<com.example.model.DailyDeviceScreenTimeEntry>,
+        distractingUsageHistory: List<com.example.model.DistractingAppDailyUsage>,
+        apps: List<AppItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val streakSummary = computeFocusDurationStreak(
+            focusEntries = focusHistory,
+            dailyGoalMinutes = progress.dailyFocusGoalMinutes,
+            liveElapsedTodaySeconds = 0,
+            nowMillis = nowMillis
+        )
+        val weeklyProgress = computeWeeklyBudgetProgress(
+            dailyScreenTimeEntries = dailyScreenTimeHistory,
+            distractingUsage = distractingUsageHistory,
+            todayTotalScreenTimeMinutes = stats.totalScreenTimeMinutes,
+            goal = weeklyGoal,
+            nowMillis = nowMillis
+        )
+
+        val liveRemainingSeconds = if (session.isRunning && !session.isPaused && session.stintEndTimeMillis > 0L) {
+            ((session.stintEndTimeMillis - nowMillis + 999L) / 1000L).toInt().coerceIn(0, session.totalSeconds.coerceAtLeast(1))
+        } else {
+            session.remainingSeconds.coerceAtLeast(0)
+        }
+
+        val topApps = apps
+            .filter { it.usageMinutesToday > 0 || it.isBlocked || it.isDistracting }
+            .sortedWith(compareByDescending<AppItem> { it.usageMinutesToday }.thenBy { it.appName })
+            .take(4)
+
+        val topAppsArray = JSONArray().apply {
+            topApps.forEach { app ->
+                put(
+                    JSONObject().apply {
+                        put("name", app.appName)
+                        put("mins", app.usageMinutesToday)
+                        put("blocked", app.isBlocked)
+                    }
+                )
+            }
+        }
+
+        return JSONObject().apply {
+            put("updatedAtMillis", nowMillis)
+            put("dateKey", currentLocalDateKey(nowMillis))
+            put("isRunning", session.isRunning)
+            put("isPaused", session.isPaused)
+            put("modeTitle", session.mode.title)
+            put("durationMinutes", session.durationMinutes)
+            put("totalSeconds", session.totalSeconds)
+            put("remainingSeconds", liveRemainingSeconds)
+            put("stintEndTimeMillis", session.stintEndTimeMillis)
+            put("startedAtMillis", session.startedAtMillis)
+            put("isLockdownMode", session.isLockdownMode)
+
+            put("careerPoints", progress.careerPoints)
+            put("pointsEarnedToday", progress.pointsEarnedToday)
+            put("dailyGoalPoints", progress.dailyGoalPoints)
+            put("dailyFocusGoalMinutes", progress.dailyFocusGoalMinutes)
+            put("todayFocusedSeconds", streakSummary.todayFocusedSeconds)
+            put("streakDays", maxOf(progress.consecutiveDayStreak, streakSummary.currentStreakDays))
+            put("bestStreakDays", streakSummary.bestStreakDays)
+            put("hasClaimedDailyCheckInToday", progress.hasClaimedDailyCheckInToday(nowMillis))
+
+            put("focusScore", stats.focusScore)
+            put("todayScreenTimeMinutes", stats.totalScreenTimeMinutes)
+            put("savedTimeMinutes", stats.savedTimeMinutes)
+            put("weeklyBudgetMinutes", weeklyGoal.safeBudgetMinutes)
+            put("weeklyUsedMinutes", weeklyProgress.usedSeconds / 60)
+            put("weeklyPercentageUsed", weeklyProgress.percentageUsed)
+            put("topApps", topAppsArray)
+        }.toString()
+    }
+
+    private fun pushRawSnapshot(context: Context, json: String, nowMillis: Long) {
+        try {
+            val gmsResult = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+            if (gmsResult != ConnectionResult.SUCCESS) return
+
+            val putReq = PutDataMapRequest.create(WearableSyncContract.PATH_SYNC_STATE).apply {
+                dataMap.putString(WearableSyncContract.KEY_STATE_JSON, json)
+                dataMap.putLong(WearableSyncContract.KEY_UPDATED_AT, nowMillis)
+            }.asPutDataRequest().setUrgent()
+
+            Wearable.getDataClient(context).putDataItem(putReq)
+        } catch (_: Throwable) {
+        }
+    }
+}

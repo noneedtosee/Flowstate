@@ -48,6 +48,7 @@ import com.example.model.formatSummaryMinutes
 import com.example.service.OpalBlockerService
 import com.example.service.UsageStatsHelper
 import com.example.service.WhatsAppNotificationListenerService
+import com.example.wearsync.WearablePhoneSyncManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -581,6 +582,7 @@ class OpalRepository private constructor(private val context: Context) {
                 mergeSystemMultiDayEntries(systemEntries)
                 mergeAllAppDailyUsageEntries(allAppEntries)
                 mergeDailyScreenTimeEntries(dailyTotals, scanned.sumOf { it.usageMinutesToday })
+                WearablePhoneSyncManager.scheduleSync(context)
             } finally {
                 isUsageScanInFlight.set(false)
             }
@@ -679,6 +681,7 @@ class OpalRepository private constructor(private val context: Context) {
             focusScore = calculatedFocusScore,
             pickupsToday = if (totalMins > 0) (totalMins / 4).coerceAtLeast(1) else 0
         )
+        WearablePhoneSyncManager.scheduleSync(context)
     }
 
     fun toggleAppBlocked(packageName: String) {
@@ -903,6 +906,7 @@ class OpalRepository private constructor(private val context: Context) {
             emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
         )
         startTicker()
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
     private fun startTicker() {
@@ -1058,12 +1062,14 @@ class OpalRepository private constructor(private val context: Context) {
             isLockdownCompleted = session.isLockdownMode,
             lastEarnedPoints = pts
         )
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
     fun acknowledgeLockdownCompletion() {
         val current = _focusSession.value
         if (current.isLockdownCompleted || !current.isRunning) {
             _focusSession.value = FocusSession(emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses)
+            WearablePhoneSyncManager.scheduleSync(context)
         }
     }
 
@@ -1075,6 +1081,7 @@ class OpalRepository private constructor(private val context: Context) {
             val millisLeft = s.stintEndTimeMillis - System.currentTimeMillis()
             val secsLeft = ((millisLeft + 999L) / 1000L).toInt().coerceAtLeast(0)
             _focusSession.value = s.copy(isPaused = true, remainingSeconds = secsLeft)
+            WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
         }
     }
 
@@ -1087,6 +1094,7 @@ class OpalRepository private constructor(private val context: Context) {
             _focusSession.value = s.copy(isPaused = false, stintEndTimeMillis = newEnd)
             _isScreenInteractive.value = queryDeviceInteractive()
             startTicker()
+            WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
         }
     }
 
@@ -1132,6 +1140,7 @@ class OpalRepository private constructor(private val context: Context) {
         _focusSession.value = FocusSession(
             emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
         )
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
     fun toggleHistorySortOrder() {
@@ -1394,6 +1403,7 @@ class OpalRepository private constructor(private val context: Context) {
         _weeklyScreenTimeGoal.value = updated
         saveWeeklyGoalToPrefs(updated)
         evaluateWeeklyScreenTimeBudgetAlert()
+        WearablePhoneSyncManager.scheduleSync(context)
     }
 
     fun evaluateWeeklyScreenTimeBudgetAlert(
@@ -1937,6 +1947,7 @@ class OpalRepository private constructor(private val context: Context) {
         _focusProgress.value = updated
         saveFocusProgressToPrefs(updated)
         syncStreakFromFocusHistory()
+        WearablePhoneSyncManager.scheduleSync(context)
     }
 
     fun syncStreakFromFocusHistory(nowMillis: Long = System.currentTimeMillis()) {
@@ -2014,6 +2025,7 @@ class OpalRepository private constructor(private val context: Context) {
         )
         _focusProgress.value = updated
         saveFocusProgressToPrefs(updated, nowMillis)
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
     fun awardFocusPoints(
@@ -2052,6 +2064,7 @@ class OpalRepository private constructor(private val context: Context) {
         )
         _focusProgress.value = updated
         saveFocusProgressToPrefs(updated, nowMillis)
+        WearablePhoneSyncManager.scheduleSync(context)
     }
 
     private fun loadFocusProgressFromPrefs(nowMillis: Long = System.currentTimeMillis()) {
