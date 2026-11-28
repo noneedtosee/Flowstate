@@ -62,7 +62,6 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.example.R
 import com.example.cloud.CloudBackupRepository
 import com.example.cloud.CloudRestorePayload
 import com.example.model.DailyDeviceScreenTimeEntry
@@ -115,7 +114,12 @@ suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
-        val webClientId = context.getString(R.string.default_web_client_id).trim()
+        val webClientIdRes = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        val webClientId = if (webClientIdRes != 0) context.getString(webClientIdRes).trim() else ""
         if (webClientId.isEmpty()) {
             return Result.failure(IllegalStateException("Google Sign-In configuration missing."))
         }

@@ -2,7 +2,6 @@ package com.example.cloud
 
 import android.content.Context
 import android.os.Build
-import com.example.R
 import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.FocusProgressState
@@ -205,7 +204,12 @@ class CloudBackupRepository(
                 if (FirebaseApp.getApps(context).isEmpty()) {
                     FirebaseApp.initializeApp(context)
                 }
-                val dbId = context.getString(R.string.firestore_database_id).trim()
+                val dbIdRes = context.resources.getIdentifier(
+                    "firestore_database_id",
+                    "string",
+                    context.packageName
+                )
+                val dbId = if (dbIdRes != 0) context.getString(dbIdRes).trim() else ""
                 if (dbId.isEmpty()) return null
                 val firestore = FirebaseFirestore.getInstance(dbId)
                 val auth = FirebaseAuth.getInstance()
