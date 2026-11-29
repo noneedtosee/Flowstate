@@ -192,15 +192,30 @@ data class WatchSnapshot(
     }
 }
 
+data class DiscoveredPhone(
+    val name: String,
+    val host: String,
+    val port: Int = 8765
+)
+
 data class WatchUiState(
     val snapshot: WatchSnapshot = WatchSnapshot(),
     val connectedPhoneName: String? = null,
+    val directPhoneHost: String? = null,
+    val directPhonePort: Int = 8765,
+    val directPhoneName: String? = null,
+    val discoveredPhones: List<DiscoveredPhone> = emptyList(),
+    val isDiscoveringPhones: Boolean = false,
+    val pairingError: String? = null,
     val lastSyncedAtMillis: Long = 0L,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null
 ) {
+    val hasDirectWifiLink: Boolean
+        get() = !directPhoneHost.isNullOrBlank()
+
     val isPhoneConnected: Boolean
-        get() = !connectedPhoneName.isNullOrBlank()
+        get() = !connectedPhoneName.isNullOrBlank() || hasDirectWifiLink
 }
 
 fun currentWatchDateKey(nowMillis: Long = System.currentTimeMillis()): String {

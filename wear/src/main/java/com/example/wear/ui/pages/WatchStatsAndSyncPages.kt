@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Watch
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -330,7 +332,9 @@ fun SyncWatchPage(
     isCurrentPage: Boolean,
     listState: ScalingLazyListState,
     uiState: WatchUiState,
-    onSyncNow: () -> Unit
+    onSyncNow: () -> Unit,
+    onOpenDirectPair: () -> Unit,
+    onUnlinkDirectPhone: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -377,15 +381,30 @@ fun SyncWatchPage(
             }
         }
 
+        val linkTitle = when {
+            uiState.hasDirectWifiLink -> "Wi-Fi Linked"
+            uiState.connectedPhoneName != null -> "Phone Linked"
+            else -> "Standalone Mode"
+        }
+        val linkValue = when {
+            uiState.hasDirectWifiLink -> uiState.directPhoneName ?: uiState.directPhoneHost ?: "Wi-Fi Phone"
+            uiState.connectedPhoneName != null -> uiState.connectedPhoneName
+            else -> "Watch Independent"
+        }
+
         item {
             WatchMetricCard(
-                title = if (uiState.isPhoneConnected) "Phone Linked" else "Standalone Mode",
-                primaryValue = uiState.connectedPhoneName ?: "Watch Independent",
+                title = linkTitle,
+                primaryValue = linkValue,
                 subtitle = syncAgeText,
                 accentColor = if (uiState.isPhoneConnected) WatchIceBlue else WatchAmber,
                 leadingIcon = {
                     Icon(
-                        imageVector = if (uiState.isPhoneConnected) Icons.Rounded.PhoneAndroid else Icons.Rounded.Watch,
+                        imageVector = when {
+                            uiState.hasDirectWifiLink -> Icons.Rounded.Wifi
+                            uiState.connectedPhoneName != null -> Icons.Rounded.PhoneAndroid
+                            else -> Icons.Rounded.Watch
+                        },
                         contentDescription = "Connection status",
                         tint = if (uiState.isPhoneConnected) WatchIceBlue else WatchAmber,
                         modifier = Modifier.size(18.dp)
@@ -420,6 +439,63 @@ fun SyncWatchPage(
                     .fillMaxWidth()
                     .testTag("watch_sync_button")
             )
+        }
+
+        item {
+            Chip(
+                onClick = onOpenDirectPair,
+                label = {
+                    Text(
+                        text = if (uiState.hasDirectWifiLink) "Change Wi-Fi Phone" else "Link Unpaired Phone",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Wifi,
+                        contentDescription = "Link unpaired phone over Wi-Fi",
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                colors = ChipDefaults.chipColors(
+                    backgroundColor = WatchSurfaceElevated,
+                    contentColor = WatchPureWhite
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("watch_pair_wifi_button")
+            )
+        }
+
+        if (uiState.hasDirectWifiLink) {
+            item {
+                Chip(
+                    onClick = onUnlinkDirectPhone,
+                    label = {
+                        Text(
+                            text = "Unlink Wi-Fi Phone",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.LinkOff,
+                            contentDescription = "Unlink Wi-Fi phone",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    },
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = WatchSurface,
+                        contentColor = WatchSilver
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

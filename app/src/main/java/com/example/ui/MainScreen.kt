@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -61,6 +62,8 @@ import com.example.ui.components.CloudSyncDialog
 import com.example.ui.components.FlowstateBreathingBrandLogo
 import com.example.ui.components.GuidedOnboardingDialog
 import com.example.ui.components.OpalBreathingShieldDialog
+import com.example.ui.components.WatchSyncDialog
+import com.example.wearsync.LocalWatchSyncServer
 import com.example.ui.lockdown.LockdownActivity
 import com.example.ui.tabs.DashboardTab
 import com.example.ui.tabs.RoutinesTab
@@ -102,8 +105,14 @@ fun MainScreen(
     val unlockReasonLogs by viewModel.unlockReasonLogs.collectAsState()
     val isTimeLimitReblock by viewModel.isTimeLimitReblock.collectAsState()
     val isPowerSaveMode by viewModel.isPowerSaveMode.collectAsState()
+    val watchBridgeState by LocalWatchSyncServer.state.collectAsState()
     var showCloudSyncDialog by remember { mutableStateOf(false) }
+    var showWatchSyncDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        LocalWatchSyncServer.ensureInitialized(context)
+    }
 
     fun openLockdownScreen() {
         try {
@@ -284,6 +293,32 @@ fun MainScreen(
                                         fontFamily = PrecisionMono,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
                                     )
+                                }
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { showWatchSyncDialog = true }
+                                        .testTag("open_watch_sync_button")
+                                ) {
+                                    Surface(
+                                        color = MonoSurfaceElevated,
+                                        shape = RoundedCornerShape(11.dp),
+                                        border = BorderStroke(
+                                            0.8.dp,
+                                            if (watchBridgeState.isRunning) AccentTeal else MonoBorderHairline
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Watch,
+                                            contentDescription = "Fossil Gen 6 Wi-Fi Sync",
+                                            tint = if (watchBridgeState.isRunning) AccentTeal else MonoSilver,
+                                            modifier = Modifier
+                                                .padding(8.dp)
+                                                .size(15.dp)
+                                        )
+                                    }
                                 }
 
                                 Box(
@@ -474,6 +509,13 @@ fun MainScreen(
             routines = routines,
             onApplyRestore = { payload -> viewModel.applyCloudRestore(payload) },
             onDismiss = { showCloudSyncDialog = false }
+        )
+    }
+
+    // Direct Watch Wi-Fi Bridge for Unpaired Fossil Gen 6
+    if (showWatchSyncDialog) {
+        WatchSyncDialog(
+            onDismiss = { showWatchSyncDialog = false }
         )
     }
 

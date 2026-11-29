@@ -7,9 +7,11 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.annotation.VisibleForTesting
+import com.example.wear.model.DiscoveredPhone
 import com.example.wear.model.WatchSnapshot
 import com.example.wear.model.WatchUiState
 import com.example.wear.model.currentWatchDateKey
+import com.example.wear.sync.WatchDirectWifiClient
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.wearable.DataMapItem
@@ -36,6 +38,10 @@ class WatchProgressRepository private constructor(private val context: Context) 
         private const val PREFS_NAME = "flowstate_wear_prefs"
         private const val PREF_SNAPSHOT_JSON = "snapshot_json"
         private const val PREF_LAST_SYNCED_MS = "last_synced_ms"
+        private const val PREF_DIRECT_HOST = "direct_phone_host"
+        private const val PREF_DIRECT_PORT = "direct_phone_port"
+        private const val PREF_DIRECT_PIN = "direct_phone_pin"
+        private const val PREF_DIRECT_NAME = "direct_phone_name"
 
         @Volatile
         private var INSTANCE: WatchProgressRepository? = null
@@ -55,6 +61,7 @@ class WatchProgressRepository private constructor(private val context: Context) 
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickerJob: Job? = null
+    private var directPhonePin: String = ""
 
     private val _uiState = MutableStateFlow(WatchUiState())
     val uiState: StateFlow<WatchUiState> = _uiState.asStateFlow()
@@ -344,11 +351,118 @@ class WatchProgressRepository private constructor(private val context: Context) 
 
     fun requestSyncFromPhone() {
         refreshWearableState()
-        if (!_uiState.value.isPhoneConnected) {
-            _uiState.value = _uiState.value.copy(
+        val state = _uiState.value
+        if (state.hasDirectWifiLink && directPhonePin.isNotBlank()) {
+            syncDirectWifiNow()
+        } else if (!state.isPhoneConnected) {
+            _uiState.value = state.copy(
                 statusMessage = "Standalone watch mode active",
                 isSyncing = false
             )
+        }
+    }
+
+    fun discoverDirectPhones() {
+        if (_uiState.value.isDiscoveringPhones) return
+        _uiState.value = _uiState.value.copy(
+            isDiscoveringPhones = true,
+            pairingError = null
+        )
+        scope.launch {
+            val found = WatchDirectWifiClient.discoverPhones(context)
+            _uiState.value = _uiState.value.copy(
+                discoveredPhones = found,
+                isDiscoveringPhones = false
+            )
+        }
+    }
+
+    fun pairDirectPhone(
+        host: String,
+        port: Int,
+        pin: String,
+        phoneName: String? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        val cleanHost = host.trim()
+        val cleanPin = pin.trim()
+        val safePort = port.coerceIn(1, 65535)
+        if (cleanHost.isEmpty() || cleanPin.length != 4) {
+            _uiState.value = _uiState.value.copy(pairingError = "Enter IP and 4-digit PIN")
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            isSyncing = true,
+            pairingError = null
+        )
+        scope.launch {
+            val result = WatchDirectWifiClient.fetchSnapshot(cleanHost, safePort, cleanPin)
+            result.onSuccess { json ->
+                val resolvedName = phoneName?.takeIf { it.isNotBlank() } ?: cleanHost
+                directPhonePin = cleanPin
+                saveDirectPhonePrefs(cleanHost, safePort, cleanPin, resolvedName)
+                _uiState.value = _uiState.value.copy(
+                    directPhoneHost = cleanHost,
+                    directPhonePort = safePort,
+                    directPhoneName = resolvedName,
+                    pairingError = null
+                )
+                applyRemoteSnapshotJson(json)
+                vibratePulse(longPulse = true)
+                onSuccess()
+            }.onFailure { err ->
+                val message = when (err) {
+                    is WatchDirectWifiClient.WrongPinException -> "Wrong 4-digit PIN"
+                    else -> "Phone unreachable. Check same Wi-Fi"
+                }
+                _uiState.value = _uiState.value.copy(
+                    isSyncing = false,
+                    pairingError = message
+                )
+            }
+        }
+    }
+
+    fun unlinkDirectPhone() {
+        directPhonePin = ""
+        clearDirectPhonePrefs()
+        _uiState.value = _uiState.value.copy(
+            directPhoneHost = null,
+            directPhoneName = null,
+            pairingError = null,
+            statusMessage = "Unpaired phone unlinked"
+        )
+    }
+
+    fun clearPairingError() {
+        if (_uiState.value.pairingError != null) {
+            _uiState.value = _uiState.value.copy(pairingError = null)
+        }
+    }
+
+    private fun syncDirectWifiNow() {
+        val host = _uiState.value.directPhoneHost ?: return
+        val port = _uiState.value.directPhonePort
+        val pin = directPhonePin
+        if (pin.isBlank()) return
+
+        _uiState.value = _uiState.value.copy(isSyncing = true)
+        scope.launch {
+            val result = WatchDirectWifiClient.fetchSnapshot(host, port, pin)
+            result.onSuccess { json ->
+                applyRemoteSnapshotJson(json)
+            }.onFailure { err ->
+                val msg = if (err is WatchDirectWifiClient.WrongPinException) {
+                    "PIN changed on phone"
+                } else {
+                    "Phone not on same Wi-Fi"
+                }
+                _uiState.value = _uiState.value.copy(
+                    isSyncing = false,
+                    statusMessage = msg
+                )
+            }
         }
     }
 
@@ -407,19 +521,32 @@ class WatchProgressRepository private constructor(private val context: Context) 
     }
 
     private fun sendWatchCommand(command: String) {
-        if (!isPlayServicesAvailable()) return
-        try {
-            val payload = command.toByteArray(StandardCharsets.UTF_8)
-            Wearable.getNodeClient(context).connectedNodes
-                .addOnSuccessListener { nodes ->
-                    val primary = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
-                    _uiState.value = _uiState.value.copy(connectedPhoneName = primary?.displayName)
-                    nodes.forEach { node ->
-                        Wearable.getMessageClient(context)
-                            .sendMessage(node.id, PATH_WATCH_COMMAND, payload)
+        if (isPlayServicesAvailable()) {
+            try {
+                val payload = command.toByteArray(StandardCharsets.UTF_8)
+                Wearable.getNodeClient(context).connectedNodes
+                    .addOnSuccessListener { nodes ->
+                        val primary = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
+                        _uiState.value = _uiState.value.copy(connectedPhoneName = primary?.displayName)
+                        nodes.forEach { node ->
+                            Wearable.getMessageClient(context)
+                                .sendMessage(node.id, PATH_WATCH_COMMAND, payload)
+                        }
                     }
+            } catch (_: Throwable) {
+            }
+        }
+
+        val host = _uiState.value.directPhoneHost
+        val port = _uiState.value.directPhonePort
+        val pin = directPhonePin
+        if (!host.isNullOrBlank() && pin.isNotBlank()) {
+            scope.launch {
+                val result = WatchDirectWifiClient.sendCommand(host, port, pin, command)
+                result.onSuccess { json ->
+                    applyRemoteSnapshotJson(json)
                 }
-        } catch (_: Throwable) {
+            }
         }
     }
 
@@ -458,6 +585,12 @@ class WatchProgressRepository private constructor(private val context: Context) 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val raw = prefs.getString(PREF_SNAPSHOT_JSON, null)
             val lastSynced = prefs.getLong(PREF_LAST_SYNCED_MS, 0L)
+            val directHost = prefs.getString(PREF_DIRECT_HOST, null)?.takeIf { it.isNotBlank() }
+            val directPort = prefs.getInt(PREF_DIRECT_PORT, 8765)
+            val directPin = prefs.getString(PREF_DIRECT_PIN, "").orEmpty()
+            val directName = prefs.getString(PREF_DIRECT_NAME, null)?.takeIf { it.isNotBlank() }
+            directPhonePin = directPin
+
             val snapshot = if (!raw.isNullOrBlank()) {
                 WatchSnapshot.fromJson(raw) ?: WatchSnapshot()
             } else {
@@ -465,8 +598,37 @@ class WatchProgressRepository private constructor(private val context: Context) 
             }
             _uiState.value = WatchUiState(
                 snapshot = snapshot,
+                directPhoneHost = directHost,
+                directPhonePort = directPort,
+                directPhoneName = directName,
                 lastSyncedAtMillis = lastSynced
             )
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun saveDirectPhonePrefs(host: String, port: Int, pin: String, phoneName: String) {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREF_DIRECT_HOST, host)
+                .putInt(PREF_DIRECT_PORT, port)
+                .putString(PREF_DIRECT_PIN, pin)
+                .putString(PREF_DIRECT_NAME, phoneName)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun clearDirectPhonePrefs() {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove(PREF_DIRECT_HOST)
+                .remove(PREF_DIRECT_PORT)
+                .remove(PREF_DIRECT_PIN)
+                .remove(PREF_DIRECT_NAME)
+                .apply()
         } catch (_: Throwable) {
         }
     }

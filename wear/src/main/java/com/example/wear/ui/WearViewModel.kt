@@ -40,6 +40,28 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         repository.requestSyncFromPhone()
     }
 
+    fun discoverDirectPhones() {
+        repository.discoverDirectPhones()
+    }
+
+    fun pairDirectPhone(
+        host: String,
+        port: Int,
+        pin: String,
+        phoneName: String? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        repository.pairDirectPhone(host, port, pin, phoneName, onSuccess)
+    }
+
+    fun unlinkDirectPhone() {
+        repository.unlinkDirectPhone()
+    }
+
+    fun clearPairingError() {
+        repository.clearPairingError()
+    }
+
     fun clearStatusMessage() {
         repository.clearStatusMessage()
     }

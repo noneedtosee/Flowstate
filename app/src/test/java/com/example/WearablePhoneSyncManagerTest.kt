@@ -10,6 +10,7 @@ import com.example.model.FocusTimerHistoryEntry
 import com.example.model.SessionMode
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.currentLocalDateKey
+import com.example.wearsync.LocalWatchSyncServer
 import com.example.wearsync.WearablePhoneSyncManager
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -17,6 +18,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
 
 @RunWith(RobolectricTestRunner::class)
 class WearablePhoneSyncManagerTest {
@@ -96,5 +101,42 @@ class WearablePhoneSyncManagerTest {
         assertEquals(120, obj.getInt("todayScreenTimeMinutes"))
         assertEquals(2, obj.getJSONArray("topApps").length())
         assertEquals("Instagram", obj.getJSONArray("topApps").getJSONObject(0).getString("name"))
+    }
+
+    @Test
+    fun testLocalWatchSyncServerPinAuthAndSync() {
+        val app = RuntimeEnvironment.getApplication()
+        LocalWatchSyncServer.start(app)
+        try {
+            val state = LocalWatchSyncServer.state.value
+            assertTrue(state.isRunning)
+            val port = state.port
+            val pin = state.pairingPin
+            assertEquals(4, pin.length)
+
+            val pingConn = URL("http://127.0.0.1:$port/ping").openConnection() as HttpURLConnection
+            assertEquals(200, pingConn.responseCode)
+            val pingBody = pingConn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            assertEquals("Flowstate", JSONObject(pingBody).getString("app"))
+            pingConn.disconnect()
+
+            val wrongPinConn = (URL("http://127.0.0.1:$port/sync").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("X-Flowstate-Pin", "0000".takeIf { it != pin } ?: "9999")
+            }
+            assertEquals(401, wrongPinConn.responseCode)
+            wrongPinConn.disconnect()
+
+            val validConn = (URL("http://127.0.0.1:$port/sync").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("X-Flowstate-Pin", pin)
+            }
+            assertEquals(200, validConn.responseCode)
+            val syncBody = validConn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val syncJson = JSONObject(syncBody)
+            assertTrue(syncJson.has("careerPoints"))
+            assertTrue(syncJson.has("focusScore"))
+            validConn.disconnect()
+        } finally {
+            LocalWatchSyncServer.stop(app)
+        }
     }
 }
