@@ -207,6 +207,9 @@ data class WatchUiState(
     val discoveredPhones: List<DiscoveredPhone> = emptyList(),
     val isDiscoveringPhones: Boolean = false,
     val pairingError: String? = null,
+    val cloudUserEmail: String? = null,
+    val isCloudConfigured: Boolean = false,
+    val isCloudSyncing: Boolean = false,
     val lastSyncedAtMillis: Long = 0L,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null
@@ -214,8 +217,11 @@ data class WatchUiState(
     val hasDirectWifiLink: Boolean
         get() = !directPhoneHost.isNullOrBlank()
 
+    val isCloudConnected: Boolean
+        get() = !cloudUserEmail.isNullOrBlank()
+
     val isPhoneConnected: Boolean
-        get() = !connectedPhoneName.isNullOrBlank() || hasDirectWifiLink
+        get() = !connectedPhoneName.isNullOrBlank() || hasDirectWifiLink || isCloudConnected
 }
 
 fun currentWatchDateKey(nowMillis: Long = System.currentTimeMillis()): String {

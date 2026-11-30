@@ -7,6 +7,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.annotation.VisibleForTesting
+import com.example.wear.cloud.WatchCloudSyncManager
 import com.example.wear.model.DiscoveredPhone
 import com.example.wear.model.WatchSnapshot
 import com.example.wear.model.WatchUiState
@@ -69,6 +70,7 @@ class WatchProgressRepository private constructor(private val context: Context) 
     init {
         loadFromPrefs()
         ensureDailyRollover()
+        refreshCloudAuthState()
         val snap = _uiState.value.snapshot
         if (snap.isRunning && !snap.isPaused) {
             startTicker()
@@ -183,6 +185,7 @@ class WatchProgressRepository private constructor(private val context: Context) 
         commitSnapshot(updated, statusMessage = note)
         vibratePulse(longPulse = false)
         sendWatchCommand("STOP_FOCUS")
+        syncWithGoogleCloudIfSignedIn()
     }
 
     fun claimDailyCheckIn(nowMillis: Long = System.currentTimeMillis()) {
@@ -202,6 +205,7 @@ class WatchProgressRepository private constructor(private val context: Context) 
         commitSnapshot(updated, statusMessage = "+30 PTS claimed!")
         vibratePulse(longPulse = true)
         sendWatchCommand("CLAIM_CHECKIN")
+        syncWithGoogleCloudIfSignedIn()
     }
 
     fun syncWatchTick(nowMillis: Long = System.currentTimeMillis()) {
@@ -243,6 +247,7 @@ class WatchProgressRepository private constructor(private val context: Context) 
         )
         commitSnapshot(updated, statusMessage = "Completed! +$earnedPts PTS")
         vibratePulse(longPulse = true)
+        syncWithGoogleCloudIfSignedIn()
     }
 
     fun applyRemoteSnapshotJson(rawJson: String, nowMillis: Long = System.currentTimeMillis()) {
@@ -354,11 +359,86 @@ class WatchProgressRepository private constructor(private val context: Context) 
         val state = _uiState.value
         if (state.hasDirectWifiLink && directPhonePin.isNotBlank()) {
             syncDirectWifiNow()
+        }
+        if (state.isCloudConnected) {
+            syncWithGoogleCloud()
         } else if (!state.isPhoneConnected) {
             _uiState.value = state.copy(
                 statusMessage = "Standalone watch mode active",
                 isSyncing = false
             )
+        }
+    }
+
+    fun refreshCloudAuthState() {
+        val configured = WatchCloudSyncManager.isCloudConfigured(context)
+        val user = if (configured) WatchCloudSyncManager.currentUserOrNull(context) else null
+        _uiState.value = _uiState.value.copy(
+            isCloudConfigured = configured,
+            cloudUserEmail = user?.email ?: user?.displayName
+        )
+    }
+
+    fun signInWithGoogleCloud(activityContext: Context) {
+        if (_uiState.value.isCloudSyncing) return
+        _uiState.value = _uiState.value.copy(isCloudSyncing = true)
+        scope.launch {
+            val result = WatchCloudSyncManager.signInWithGoogle(activityContext)
+            result.onSuccess { user ->
+                _uiState.value = _uiState.value.copy(
+                    isCloudConfigured = true,
+                    cloudUserEmail = user.email ?: user.displayName ?: "Signed in",
+                    isCloudSyncing = false,
+                    statusMessage = "Google Cloud linked"
+                )
+                syncWithGoogleCloud()
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isCloudSyncing = false,
+                    statusMessage = err.localizedMessage?.take(48) ?: "Google Sign-In failed"
+                )
+            }
+        }
+    }
+
+    fun syncWithGoogleCloud() {
+        if (_uiState.value.isCloudSyncing) return
+        _uiState.value = _uiState.value.copy(isCloudSyncing = true)
+        scope.launch {
+            val result = WatchCloudSyncManager.syncWithCloud(context, _uiState.value.snapshot)
+            result.onSuccess { merged ->
+                val now = System.currentTimeMillis()
+                _uiState.value = _uiState.value.copy(
+                    snapshot = merged,
+                    lastSyncedAtMillis = now,
+                    isCloudSyncing = false,
+                    statusMessage = "Synced with Google Cloud"
+                )
+                saveToPrefs(merged, now)
+                vibratePulse(longPulse = false)
+            }.onFailure { err ->
+                _uiState.value = _uiState.value.copy(
+                    isCloudSyncing = false,
+                    statusMessage = err.localizedMessage?.take(48) ?: "Cloud sync failed"
+                )
+            }
+        }
+    }
+
+    fun signOutGoogleCloud() {
+        scope.launch {
+            WatchCloudSyncManager.signOut(context)
+            _uiState.value = _uiState.value.copy(
+                cloudUserEmail = null,
+                isCloudSyncing = false,
+                statusMessage = "Signed out of Cloud"
+            )
+        }
+    }
+
+    private fun syncWithGoogleCloudIfSignedIn() {
+        if (_uiState.value.isCloudConnected) {
+            syncWithGoogleCloud()
         }
     }
 

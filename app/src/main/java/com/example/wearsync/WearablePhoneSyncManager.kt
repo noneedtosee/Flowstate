@@ -1,6 +1,7 @@
 package com.example.wearsync
 
 import android.content.Context
+import com.example.cloud.CloudBackupRepository
 import com.example.data.OpalRepository
 import com.example.model.AppItem
 import com.example.model.DailyScreenTimeStats
@@ -15,6 +16,8 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +34,9 @@ object WearablePhoneSyncManager {
     @Volatile
     private var pendingSyncJob: Job? = null
 
+    @Volatile
+    private var pendingCloudSyncJob: Job? = null
+
     fun scheduleSync(context: Context, debounceMs: Long = 150L) {
         val appContext = context.applicationContext
         pendingSyncJob?.cancel()
@@ -39,6 +45,34 @@ object WearablePhoneSyncManager {
                 delay(debounceMs)
             }
             pushFromRepository(appContext)
+        }
+        scheduleCloudSyncIfSignedIn(appContext)
+    }
+
+    private fun scheduleCloudSyncIfSignedIn(appContext: Context) {
+        val signedIn = try {
+            FirebaseApp.getApps(appContext).isNotEmpty() && FirebaseAuth.getInstance().currentUser != null
+        } catch (_: Throwable) {
+            false
+        }
+        if (!signedIn) return
+
+        pendingCloudSyncJob?.cancel()
+        pendingCloudSyncJob = syncScope.launch {
+            delay(5_000L)
+            try {
+                val cloudRepo = CloudBackupRepository.createOrNull(appContext) ?: return@launch
+                val repo = OpalRepository.getInstance(appContext)
+                cloudRepo.backupUserSnapshot(
+                    weeklyGoal = repo.weeklyScreenTimeGoal.value,
+                    focusProgress = repo.focusProgress.value,
+                    dailyScreenTime = repo.dailyScreenTimeHistory.value,
+                    distractingUsage = repo.distractingAppUsageHistory.value,
+                    focusHistory = repo.focusHistory.value,
+                    routines = repo.routines.value
+                )
+            } catch (_: Throwable) {
+            }
         }
     }
 

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -109,19 +111,28 @@ fun currentFirebaseUserOrNull(context: Context): FirebaseUser? {
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
     return try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val activity = context.findActivity() ?: context
+        if (FirebaseApp.getApps(activity).isEmpty()) {
+            FirebaseApp.initializeApp(activity)
         }
-        val webClientIdRes = context.resources.getIdentifier(
+        val webClientIdRes = activity.resources.getIdentifier(
             "default_web_client_id",
             "string",
-            context.packageName
+            activity.packageName
         )
-        val webClientId = if (webClientIdRes != 0) context.getString(webClientIdRes).trim() else ""
-        if (webClientId.isEmpty()) {
-            return Result.failure(IllegalStateException("Google Sign-In configuration missing."))
+        val webClientId = if (webClientIdRes != 0) activity.getString(webClientIdRes).trim() else ""
+        if (webClientId.isEmpty() || FirebaseApp.getApps(activity).isEmpty()) {
+            return Result.failure(
+                IllegalStateException("Google Sign-In is not configured in this APK. Add GOOGLE_SERVICES_JSON secret on GitHub, rebuild, and install the new APK.")
+            )
         }
 
         val googleIdOption = GetSignInWithGoogleOption.Builder(webClientId).build()
@@ -129,10 +140,10 @@ suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
             .addCredentialOption(googleIdOption)
             .build()
 
-        val credentialManager = CredentialManager.create(context)
+        val credentialManager = CredentialManager.create(activity)
         val result = credentialManager.getCredential(
             request = request,
-            context = context
+            context = activity
         )
         val credential = result.credential
         if (credential is CustomCredential &&

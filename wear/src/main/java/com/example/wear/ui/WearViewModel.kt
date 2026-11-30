@@ -62,6 +62,18 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         repository.clearPairingError()
     }
 
+    fun signInGoogleCloud(activityContext: android.content.Context) {
+        repository.signInWithGoogleCloud(activityContext)
+    }
+
+    fun syncGoogleCloudNow() {
+        repository.syncWithGoogleCloud()
+    }
+
+    fun signOutGoogleCloud() {
+        repository.signOutGoogleCloud()
+    }
+
     fun clearStatusMessage() {
         repository.clearStatusMessage()
     }

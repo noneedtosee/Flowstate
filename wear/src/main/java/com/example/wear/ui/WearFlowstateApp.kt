@@ -118,6 +118,9 @@ fun WearFlowstateApp(
                     listState = syncListState,
                     uiState = uiState,
                     onSyncNow = viewModel::requestSyncFromPhone,
+                    onSignInGoogleCloud = viewModel::signInGoogleCloud,
+                    onSyncGoogleCloudNow = viewModel::syncGoogleCloudNow,
+                    onSignOutGoogleCloud = viewModel::signOutGoogleCloud,
                     onOpenDirectPair = {
                         viewModel.clearPairingError()
                         showDirectPair = true

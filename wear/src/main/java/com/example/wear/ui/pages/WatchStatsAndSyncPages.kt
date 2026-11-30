@@ -20,8 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Watch
@@ -37,6 +40,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -333,9 +337,13 @@ fun SyncWatchPage(
     listState: ScalingLazyListState,
     uiState: WatchUiState,
     onSyncNow: () -> Unit,
+    onSignInGoogleCloud: (android.content.Context) -> Unit,
+    onSyncGoogleCloudNow: () -> Unit,
+    onSignOutGoogleCloud: () -> Unit,
     onOpenDirectPair: () -> Unit,
     onUnlinkDirectPhone: () -> Unit
 ) {
+    val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
@@ -382,11 +390,13 @@ fun SyncWatchPage(
         }
 
         val linkTitle = when {
+            uiState.isCloudConnected -> "Google Cloud"
             uiState.hasDirectWifiLink -> "Wi-Fi Linked"
             uiState.connectedPhoneName != null -> "Phone Linked"
             else -> "Standalone Mode"
         }
         val linkValue = when {
+            uiState.isCloudConnected -> uiState.cloudUserEmail ?: "Signed In"
             uiState.hasDirectWifiLink -> uiState.directPhoneName ?: uiState.directPhoneHost ?: "Wi-Fi Phone"
             uiState.connectedPhoneName != null -> uiState.connectedPhoneName
             else -> "Watch Independent"
@@ -401,6 +411,7 @@ fun SyncWatchPage(
                 leadingIcon = {
                     Icon(
                         imageVector = when {
+                            uiState.isCloudConnected -> Icons.Rounded.CloudDone
                             uiState.hasDirectWifiLink -> Icons.Rounded.Wifi
                             uiState.connectedPhoneName != null -> Icons.Rounded.PhoneAndroid
                             else -> Icons.Rounded.Watch
@@ -418,7 +429,7 @@ fun SyncWatchPage(
                 onClick = onSyncNow,
                 label = {
                     Text(
-                        text = if (uiState.isSyncing) "Syncing..." else "Sync From Phone",
+                        text = if (uiState.isSyncing || uiState.isCloudSyncing) "Syncing..." else "Sync Now",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -427,7 +438,7 @@ fun SyncWatchPage(
                 icon = {
                     Icon(
                         imageVector = Icons.Rounded.Sync,
-                        contentDescription = "Sync from phone",
+                        contentDescription = "Sync now",
                         modifier = Modifier.size(18.dp)
                     )
                 },
@@ -439,6 +450,100 @@ fun SyncWatchPage(
                     .fillMaxWidth()
                     .testTag("watch_sync_button")
             )
+        }
+
+        if (!uiState.isCloudConnected) {
+            item {
+                Chip(
+                    onClick = { onSignInGoogleCloud(context) },
+                    enabled = !uiState.isCloudSyncing,
+                    label = {
+                        Text(
+                            text = if (uiState.isCloudSyncing) "Signing In..." else "Google Cloud Sign-In",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudQueue,
+                            contentDescription = "Sign in with Google Cloud",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    },
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = WatchSurfaceElevated,
+                        contentColor = WatchPureWhite
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_google_signin_button")
+                )
+            }
+        } else {
+            item {
+                Chip(
+                    onClick = onSyncGoogleCloudNow,
+                    enabled = !uiState.isCloudSyncing,
+                    label = {
+                        Text(
+                            text = if (uiState.isCloudSyncing) "Syncing Cloud..." else "Cloud Sync Now",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            text = uiState.cloudUserEmail ?: "",
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDone,
+                            contentDescription = "Sync with Google Cloud",
+                            modifier = Modifier.size(17.dp)
+                        )
+                    },
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = WatchSurfaceElevated,
+                        contentColor = WatchPureWhite
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_cloud_sync_now_button")
+                )
+            }
+            item {
+                Chip(
+                    onClick = onSignOutGoogleCloud,
+                    label = {
+                        Text(
+                            text = "Sign Out Google",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Logout,
+                            contentDescription = "Sign out Google Cloud",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    colors = ChipDefaults.chipColors(
+                        backgroundColor = WatchSurface,
+                        contentColor = WatchSilver
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         item {
