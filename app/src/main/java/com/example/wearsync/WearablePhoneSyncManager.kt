@@ -12,6 +12,7 @@ import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.computeFocusDurationStreak
 import com.example.model.computeWeeklyBudgetProgress
 import com.example.model.currentLocalDateKey
+import com.example.widget.FlowstateWidgetStateStore
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -78,7 +79,18 @@ object WearablePhoneSyncManager {
 
     fun pushFromRepository(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         try {
-            val repo = OpalRepository.getInstance(context.applicationContext)
+            val appContext = context.applicationContext
+            val repo = OpalRepository.getInstance(appContext)
+            FlowstateWidgetStateStore.saveFromRepository(
+                context = appContext,
+                session = repo.focusSession.value,
+                progress = repo.focusProgress.value,
+                stats = repo.stats.value,
+                focusHistory = repo.focusHistory.value,
+                nowMillis = nowMillis
+            )
+            FlowstateWidgetStateStore.scheduleUpdate(appContext, debounceMs = 0L)
+
             val json = buildSnapshotJson(
                 session = repo.focusSession.value,
                 progress = repo.focusProgress.value,
@@ -88,9 +100,10 @@ object WearablePhoneSyncManager {
                 dailyScreenTimeHistory = repo.dailyScreenTimeHistory.value,
                 distractingUsageHistory = repo.distractingAppUsageHistory.value,
                 apps = repo.apps.value,
+                syncedWatchSessionIds = repo.ingestedWatchSessionIds.value,
                 nowMillis = nowMillis
             )
-            pushRawSnapshot(context.applicationContext, json, nowMillis)
+            pushRawSnapshot(appContext, json, nowMillis)
         } catch (_: Throwable) {
         }
     }
@@ -104,6 +117,7 @@ object WearablePhoneSyncManager {
         dailyScreenTimeHistory: List<com.example.model.DailyDeviceScreenTimeEntry>,
         distractingUsageHistory: List<com.example.model.DistractingAppDailyUsage>,
         apps: List<AppItem>,
+        syncedWatchSessionIds: Set<String> = emptySet(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
         val streakSummary = computeFocusDurationStreak(
@@ -164,6 +178,7 @@ object WearablePhoneSyncManager {
             put("streakDays", maxOf(progress.consecutiveDayStreak, streakSummary.currentStreakDays))
             put("bestStreakDays", streakSummary.bestStreakDays)
             put("hasClaimedDailyCheckInToday", progress.hasClaimedDailyCheckInToday(nowMillis))
+            put("lastCheckInTimestamp", progress.lastCheckInTimestamp)
 
             put("focusScore", stats.focusScore)
             put("todayScreenTimeMinutes", stats.totalScreenTimeMinutes)
@@ -172,6 +187,12 @@ object WearablePhoneSyncManager {
             put("weeklyUsedMinutes", weeklyProgress.usedSeconds / 60)
             put("weeklyPercentageUsed", weeklyProgress.percentageUsed)
             put("topApps", topAppsArray)
+            put(
+                "syncedWatchSessionIds",
+                JSONArray().apply {
+                    syncedWatchSessionIds.toList().takeLast(120).forEach { put(it) }
+                }
+            )
         }.toString()
     }
 

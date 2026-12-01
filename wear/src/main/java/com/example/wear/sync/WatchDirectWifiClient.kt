@@ -125,6 +125,50 @@ object WatchDirectWifiClient {
             }
         }
 
+    suspend fun syncWithPhone(
+        host: String,
+        port: Int,
+        pin: String,
+        uploadPayloadJson: String
+    ): Result<String> =
+        withContext(Dispatchers.IO) {
+            val cleanHost = host.trim()
+            val safePort = port.coerceIn(1, 65535)
+            val cleanPin = pin.trim()
+            if (cleanHost.isEmpty() || cleanPin.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Enter phone IP and PIN"))
+            }
+
+            var conn: HttpURLConnection? = null
+            try {
+                val url = URL("http://$cleanHost:$safePort/sync")
+                val payload = uploadPayloadJson.toByteArray(StandardCharsets.UTF_8)
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("X-Flowstate-Pin", cleanPin)
+                    setFixedLengthStreamingMode(payload.size)
+                }
+                conn.outputStream.use { it.write(payload) }
+                val code = conn.responseCode
+                when (code) {
+                    200 -> {
+                        val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                        Result.success(body)
+                    }
+                    401 -> Result.failure(WrongPinException())
+                    else -> Result.failure(IOException("Phone returned HTTP $code"))
+                }
+            } catch (e: Throwable) {
+                Result.failure(e)
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     suspend fun sendCommand(host: String, port: Int, pin: String, command: String): Result<String> =
         withContext(Dispatchers.IO) {
             val cleanHost = host.trim()

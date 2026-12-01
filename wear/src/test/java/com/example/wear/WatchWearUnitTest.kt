@@ -170,4 +170,73 @@ class WatchWearUnitTest {
         assertEquals(95, merged.todayScreenTimeMinutes)
         assertEquals(35, merged.weeklyPercentageUsed)
     }
+
+    @Test
+    fun testOfflineSchoolSessionsRecordHistoryAndClearQueueWhenPhoneAcks() {
+        val app = RuntimeEnvironment.getApplication()
+        val repo = WatchProgressRepository.getInstance(app)
+        val baseMs = System.currentTimeMillis()
+
+        // Complete a 25m Pomodoro offline at school
+        repo.startFocusSession(durationMinutes = 25, nowMillis = baseMs)
+        val endMs = repo.uiState.value.snapshot.stintEndTimeMillis
+        repo.syncWatchTick(nowMillis = endMs + 50L)
+
+        // Stop a 15m Quick Reset after 5 minutes (5 * 1.5 = 7 PTS)
+        val secondStart = endMs + 10_000L
+        repo.startFocusSession(durationMinutes = 15, nowMillis = secondStart)
+        repo.stopFocusSession(nowMillis = secondStart + 5 * 60_000L)
+
+        // Claim daily check-in (+30 PTS)
+        repo.claimDailyCheckIn(nowMillis = secondStart + 6 * 60_000L)
+
+        val beforeSync = repo.uiState.value
+        assertEquals(2, beforeSync.watchSessions.size)
+        assertEquals(2, beforeSync.unsyncedSessionCount)
+        assertEquals("Pomodoro", beforeSync.watchSessions[0].modeTitle)
+        assertTrue(beforeSync.watchSessions[0].completedNaturally)
+        assertEquals(37, beforeSync.watchSessions[0].earnedPoints)
+        assertFalse(beforeSync.watchSessions[1].completedNaturally)
+        assertEquals(7, beforeSync.watchSessions[1].earnedPoints)
+        assertEquals(37 + 7 + 30, beforeSync.snapshot.careerPoints)
+
+        // Verify upload payload includes both sessions & check-in timestamp
+        val uploadObj = org.json.JSONObject(repo.buildUploadPayloadJson(nowMillis = secondStart + 7 * 60_000L))
+        assertEquals(2, uploadObj.getJSONArray("completedSessions").length())
+        assertTrue(uploadObj.getLong("lastCheckInTimestamp") > 0L)
+
+        // Simulate older unacked phone snapshot (has 100 phone points, neither watch session acked yet)
+        val unackedPhone = WatchSnapshot(
+            updatedAtMillis = baseMs - 60_000L,
+            dateKey = currentWatchDateKey(baseMs),
+            careerPoints = 100,
+            pointsEarnedToday = 15,
+            hasClaimedDailyCheckInToday = false,
+            syncedWatchSessionIds = emptyList()
+        )
+        repo.applyRemoteSnapshotJson(unackedPhone.toJson(), nowMillis = secondStart + 8 * 60_000L)
+        assertEquals(2, repo.uiState.value.unsyncedSessionCount)
+        assertEquals(100 + 37 + 7 + 30, repo.uiState.value.snapshot.careerPoints)
+
+        // Simulate phone acknowledging both ingested sessions & check-in (and adding its own 100 pts)
+        val ackedPhone = WatchSnapshot(
+            updatedAtMillis = secondStart + 9 * 60_000L,
+            dateKey = currentWatchDateKey(baseMs),
+            careerPoints = 174,
+            pointsEarnedToday = 74,
+            todayFocusedSeconds = 1800,
+            streakDays = 1,
+            hasClaimedDailyCheckInToday = true,
+            lastCheckInTimestamp = secondStart + 6 * 60_000L,
+            syncedWatchSessionIds = beforeSync.watchSessions.map { it.id }
+        )
+        repo.applyRemoteSnapshotJson(ackedPhone.toJson(), nowMillis = secondStart + 9 * 60_000L)
+
+        val afterSync = repo.uiState.value
+        assertEquals(0, afterSync.unsyncedSessionCount)
+        assertEquals(174, afterSync.snapshot.careerPoints)
+        assertEquals(1800, afterSync.snapshot.todayFocusedSeconds)
+        assertTrue(afterSync.snapshot.hasClaimedDailyCheckInToday)
+        assertEquals("Synced 2 sessions to phone", afterSync.statusMessage)
+    }
 }

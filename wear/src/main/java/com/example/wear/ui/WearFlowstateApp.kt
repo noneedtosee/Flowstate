@@ -105,7 +105,7 @@ fun WearFlowstateApp(
                 1 -> ProgressWatchPage(
                     isCurrentPage = pagerState.currentPage == 1,
                     listState = progressListState,
-                    snapshot = uiState.snapshot,
+                    uiState = uiState,
                     onClaimCheckIn = viewModel::claimDailyCheckIn
                 )
                 2 -> ScreenTimeWatchPage(

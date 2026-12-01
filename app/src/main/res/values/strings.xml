@@ -2,4 +2,8 @@
     <string name="app_name">Flowstate</string>
     <string name="accessibility_service_description">Used by Flowstate to detect when distracting or routine-blocked apps are launched, and show the focus shield.</string>
     <string name="notification_listener_label">Flowstate Lockdown Auto-Unlock</string>
+    <string name="widget_focus_label">Flowstate Focus</string>
+    <string name="widget_focus_description">Live focus timer controls, daily goal progress, streak, and quick 25m start.</string>
+    <string name="widget_quick_strip_label">Flowstate Quick Strip</string>
+    <string name="widget_quick_strip_description">Compact 1-tap focus bar for starting or pausing sessions from the home screen.</string>
 </resources>

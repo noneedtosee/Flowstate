@@ -1,10 +1,13 @@
 package com.example.wearsync
 
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import com.example.compat.OreoCompat
 import com.example.data.OpalRepository
 import com.example.model.SessionMode
+import com.example.service.OpalBlockerService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -49,6 +52,36 @@ object WearableCommandHandler {
         }
     }
 
+    fun ingestWatchUploadAsync(context: Context, payloadJson: String) {
+        val appContext = context.applicationContext
+        if (payloadJson.isBlank()) return
+        mainHandler.post {
+            OpalRepository.getInstance(appContext).ingestWatchSyncPayload(payloadJson)
+        }
+    }
+
+    fun ingestWatchUploadBlocking(context: Context, payloadJson: String, timeoutMs: Long = 2000L): List<String> {
+        val appContext = context.applicationContext
+        if (payloadJson.isBlank()) return emptyList()
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return OpalRepository.getInstance(appContext).ingestWatchSyncPayload(payloadJson)
+        }
+        var syncedIds: List<String> = emptyList()
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                syncedIds = OpalRepository.getInstance(appContext).ingestWatchSyncPayload(payloadJson)
+            } finally {
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+        }
+        return syncedIds
+    }
+
     private fun applyCommandOnMainThread(appContext: Context, command: String) {
         val repo = OpalRepository.getInstance(appContext)
         when {
@@ -66,6 +99,10 @@ object WearableCommandHandler {
                     mode = mode,
                     isDeepFocus = true,
                     isLockdownMode = true
+                )
+                OreoCompat.startForegroundServiceCompat(
+                    appContext,
+                    Intent(appContext, OpalBlockerService::class.java)
                 )
             }
             command == WearableSyncContract.CMD_PAUSE -> repo.pauseFocusSession()

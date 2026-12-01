@@ -7,4 +7,8 @@
     <string name="watch_sync_now">Sync From Phone</string>
     <string name="watch_claim_checkin">Daily Check-In +30 PTS</string>
     <string name="watch_checked_in">Checked In Today</string>
+    <string name="tile_focus_label">Flowstate Focus</string>
+    <string name="tile_focus_description">Quick-start 15m, 25m, or 45m focus sessions and control active timers.</string>
+    <string name="tile_stats_label">Flowstate Clarity</string>
+    <string name="tile_stats_description">View daily focus score, streak, screen time, and claim +30 PTS check-in.</string>
 </resources>

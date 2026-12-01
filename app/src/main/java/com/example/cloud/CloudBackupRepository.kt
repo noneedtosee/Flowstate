@@ -86,10 +86,20 @@ class CloudBackupRepository(
             val userRef = firestore.collection("users").document(uid)
             val dailyColl = userRef.collection("daily_screen_time")
             val routinesColl = userRef.collection("routines")
+            val sessionsColl = userRef.collection("focus_sessions")
 
-            val profileExists = userRef.get().await().exists()
+            val profileSnap = userRef.get().await()
+            val profileExists = profileSnap.exists()
             val existingDailyIds = dailyColl.get().await().documents.map { it.id }.toSet()
             val existingRoutineIds = routinesColl.get().await().documents.map { it.id }.toSet()
+            val existingSessionIds = sessionsColl.get().await().documents.map { it.id }.toSet()
+
+            val remoteCareer = (profileSnap.getLong("careerPoints")?.toInt() ?: 0).coerceAtLeast(0)
+            val remoteStreak = (profileSnap.getLong("currentStreakDays")?.toInt() ?: 0).coerceAtLeast(0)
+            val mergedProfileDoc = profileDoc.copy(
+                careerPoints = maxOf(focusProgress.careerPoints, remoteCareer),
+                currentStreakDays = maxOf(focusProgress.consecutiveDayStreak, remoteStreak)
+            )
 
             val opensByDate = distractingUsage.groupBy { it.dateKey }
                 .mapValues { (_, list) -> list.sumOf { it.openCount.coerceAtLeast(0) } }
@@ -104,12 +114,13 @@ class CloudBackupRepository(
                 .take(30)
 
             val validRoutines = routines.take(50)
+            val validSessions = focusHistory.takeLast(50)
 
             val batch = firestore.batch()
             if (profileExists) {
-                batch.update(userRef, profileDoc.toUpdateMap())
+                batch.update(userRef, mergedProfileDoc.toUpdateMap())
             } else {
-                batch.set(userRef, profileDoc.toCreateMap(uid))
+                batch.set(userRef, mergedProfileDoc.toCreateMap(uid))
             }
 
             var docWriteCount = 1
@@ -139,6 +150,17 @@ class CloudBackupRepository(
                     batch.update(docRef, cloudRoutine.toUpdateMap())
                 } else {
                     batch.set(docRef, cloudRoutine.toCreateMap(uid))
+                }
+                docWriteCount++
+            }
+
+            for (session in validSessions) {
+                val cloudSession = FocusSessionCloudDoc.fromLocal(session, uid)
+                val docRef = sessionsColl.document(cloudSession.id)
+                if (cloudSession.id in existingSessionIds) {
+                    batch.update(docRef, cloudSession.toUpdateMap())
+                } else {
+                    batch.set(docRef, cloudSession.toCreateMap(uid))
                 }
                 docWriteCount++
             }
@@ -184,11 +206,20 @@ class CloudBackupRepository(
                 )?.toLocalRoutine()
             }
 
+            val sessionSnaps = userRef.collection("focus_sessions").get().await()
+            val focusSessions = sessionSnaps.documents.mapNotNull { doc ->
+                doc.toObject(
+                    FocusSessionCloudDoc::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )?.toLocalEntry()
+            }
+
             Result.success(
                 CloudRestorePayload(
                     profile = profile,
                     dailyEntries = dailyEntries,
-                    routines = routines
+                    routines = routines,
+                    focusSessions = focusSessions
                 )
             )
         } catch (e: Exception) {

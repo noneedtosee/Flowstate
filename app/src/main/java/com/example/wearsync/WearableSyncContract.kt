@@ -3,6 +3,7 @@ package com.example.wearsync
 object WearableSyncContract {
     const val PATH_SYNC_STATE = "/flowstate/sync_state"
     const val PATH_WATCH_COMMAND = "/flowstate/watch_command"
+    const val PATH_WATCH_SYNC_UPLOAD = "/flowstate/watch_upload"
 
     const val KEY_STATE_JSON = "state_json"
     const val KEY_UPDATED_AT = "updated_at"

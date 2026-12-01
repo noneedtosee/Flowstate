@@ -83,9 +83,22 @@ import com.example.ui.theme.PrecisionMono
 @Composable
 fun MainScreen(
     viewModel: OpalViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    requestedWidgetTab: String? = null,
+    onConsumeWidgetTab: () -> Unit = {}
 ) {
     var currentTab by remember { mutableStateOf(ApexNavDestination.DASHBOARD) }
+
+    LaunchedEffect(requestedWidgetTab) {
+        when (requestedWidgetTab) {
+            "focus_timer" -> currentTab = ApexNavDestination.FOCUS_TIMER
+            "stats" -> currentTab = ApexNavDestination.STATS
+            "dashboard" -> currentTab = ApexNavDestination.DASHBOARD
+        }
+        if (requestedWidgetTab != null) {
+            onConsumeWidgetTab()
+        }
+    }
 
     val focusSession by viewModel.focusSession.collectAsState()
     val stats by viewModel.stats.collectAsState()

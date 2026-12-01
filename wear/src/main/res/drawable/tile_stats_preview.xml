@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp"
+    android:height="400dp"
+    android:viewportWidth="400"
+    android:viewportHeight="400">
+    <!-- Pure OLED Watch Face Background -->
+    <path
+        android:fillColor="#FF030406"
+        android:pathData="M200,0A200,200 0 1,1 199.9,0Z" />
+    <!-- Header Accent -->
+    <path
+        android:fillColor="#FF151922"
+        android:pathData="M124,62L276,62A14,14 0 0,1 290,76L290,94A14,14 0 0,1 276,108L124,108A14,14 0 0,1 110,94L110,76A14,14 0 0,1 124,62Z" />
+    <!-- Score & Streak Card -->
+    <path
+        android:fillColor="#FF0D1016"
+        android:strokeColor="#FF232936"
+        android:strokeWidth="2"
+        android:pathData="M62,126L338,126A22,22 0 0,1 360,148L360,198A22,22 0 0,1 338,220L62,220A22,22 0 0,1 40,198L40,148A22,22 0 0,1 62,126Z" />
+    <!-- Screen Time & Saved Card -->
+    <path
+        android:fillColor="#FF0D1016"
+        android:strokeColor="#FF232936"
+        android:strokeWidth="2"
+        android:pathData="M62,232L338,232A22,22 0 0,1 360,254L360,294A22,22 0 0,1 338,316L62,316A22,22 0 0,1 40,294L40,254A22,22 0 0,1 62,232Z" />
+    <!-- Bottom Check-In CTA -->
+    <path
+        android:fillColor="#FF7DD3FC"
+        android:pathData="M104,328L296,328A22,22 0 0,1 318,350L318,356A22,22 0 0,1 296,378L104,378A22,22 0 0,1 82,356L82,350A22,22 0 0,1 104,328Z" />
+</vector>

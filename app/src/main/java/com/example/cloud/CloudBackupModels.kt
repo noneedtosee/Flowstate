@@ -205,8 +205,102 @@ data class RoutineCloudDoc(
     }
 }
 
+@Keep
+@IgnoreExtraProperties
+data class FocusSessionCloudDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val startedAtMillis: Long = 0L,
+    val endedAtMillis: Long = 0L,
+    val intendedDurationSeconds: Int = 1500,
+    val actualDurationSeconds: Int = 0,
+    val modeTitle: String = "Pomodoro",
+    val lockdownMode: Boolean = true,
+    val completedNaturally: Boolean = true,
+    val earnedPoints: Int = 0,
+    val sourceDevice: String = "Phone",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(authenticatedUid: String): Map<String, Any> = mapOf(
+        "userId" to authenticatedUid,
+        "startedAtMillis" to startedAtMillis.coerceAtLeast(0L),
+        "endedAtMillis" to endedAtMillis.coerceAtLeast(0L),
+        "intendedDurationSeconds" to intendedDurationSeconds.coerceIn(1, 86_400),
+        "actualDurationSeconds" to actualDurationSeconds.coerceIn(0, 86_400),
+        "modeTitle" to modeTitle.trim().ifEmpty { "Pomodoro" }.take(60),
+        "lockdownMode" to lockdownMode,
+        "completedNaturally" to completedNaturally,
+        "earnedPoints" to earnedPoints.coerceIn(0, 100_000),
+        "sourceDevice" to sourceDevice.trim().ifEmpty { "Phone" }.take(60),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toUpdateMap(): Map<String, Any> = mapOf(
+        "startedAtMillis" to startedAtMillis.coerceAtLeast(0L),
+        "endedAtMillis" to endedAtMillis.coerceAtLeast(0L),
+        "intendedDurationSeconds" to intendedDurationSeconds.coerceIn(1, 86_400),
+        "actualDurationSeconds" to actualDurationSeconds.coerceIn(0, 86_400),
+        "modeTitle" to modeTitle.trim().ifEmpty { "Pomodoro" }.take(60),
+        "lockdownMode" to lockdownMode,
+        "completedNaturally" to completedNaturally,
+        "earnedPoints" to earnedPoints.coerceIn(0, 100_000),
+        "sourceDevice" to sourceDevice.trim().ifEmpty { "Phone" }.take(60),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toLocalEntry(): com.example.model.FocusTimerHistoryEntry? {
+        if (endedAtMillis <= 0L) return null
+        val resolvedStart = if (startedAtMillis > 0L) startedAtMillis else endedAtMillis
+        val resolvedMode = if (sourceDevice.equals("Watch", ignoreCase = true) &&
+            !modeTitle.contains("Watch", ignoreCase = true)
+        ) {
+            "$modeTitle (Watch)"
+        } else {
+            modeTitle.ifBlank { "Pomodoro" }
+        }
+        return com.example.model.FocusTimerHistoryEntry(
+            id = id.ifBlank { "CFH_${endedAtMillis}" },
+            startedAtMillis = resolvedStart,
+            endedAtMillis = endedAtMillis,
+            intendedDurationSeconds = intendedDurationSeconds.coerceAtLeast(1),
+            actualDurationSeconds = actualDurationSeconds.coerceAtLeast(0),
+            modeTitle = resolvedMode,
+            isLockdownMode = lockdownMode,
+            completedNaturally = completedNaturally,
+            earnedPoints = earnedPoints.coerceAtLeast(0)
+        )
+    }
+
+    companion object {
+        fun sanitizeId(rawId: String): String {
+            val cleaned = rawId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+            return cleaned.ifEmpty { "FH_${System.currentTimeMillis()}" }
+        }
+
+        fun fromLocal(entry: com.example.model.FocusTimerHistoryEntry, userId: String): FocusSessionCloudDoc {
+            val isWatch = entry.modeTitle.contains("Watch", ignoreCase = true) || entry.id.startsWith("WFH_")
+            return FocusSessionCloudDoc(
+                id = sanitizeId(entry.id),
+                userId = userId,
+                startedAtMillis = entry.startedAtMillis.coerceAtLeast(0L),
+                endedAtMillis = entry.endedAtMillis.coerceAtLeast(0L),
+                intendedDurationSeconds = entry.intendedDurationSeconds.coerceIn(1, 86_400),
+                actualDurationSeconds = entry.actualDurationSeconds.coerceIn(0, 86_400),
+                modeTitle = entry.modeTitle.trim().ifEmpty { "Pomodoro" }.take(60),
+                lockdownMode = entry.isLockdownMode,
+                completedNaturally = entry.completedNaturally,
+                earnedPoints = entry.earnedPoints.coerceIn(0, 100_000),
+                sourceDevice = if (isWatch) "Watch" else "Phone"
+            )
+        }
+    }
+}
+
 data class CloudRestorePayload(
     val profile: UserCloudProfile?,
     val dailyEntries: List<DailyDeviceScreenTimeEntry>,
-    val routines: List<Routine>
+    val routines: List<Routine>,
+    val focusSessions: List<com.example.model.FocusTimerHistoryEntry> = emptyList()
 )

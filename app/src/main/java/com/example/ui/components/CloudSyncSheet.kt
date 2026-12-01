@@ -539,7 +539,7 @@ fun CloudSyncDialog(
                                         isWorking = false
                                         result.onSuccess { payload ->
                                             onApplyRestore(payload)
-                                            statusMessage = "Restored ${payload.dailyEntries.size} daily logs and ${payload.routines.size} routines."
+                                            statusMessage = "Restored ${payload.dailyEntries.size} daily logs, ${payload.focusSessions.size} sessions, and ${payload.routines.size} routines."
                                         }.onFailure { err ->
                                             statusMessage = "Restore failed: ${err.localizedMessage ?: "Try again later"}"
                                         }

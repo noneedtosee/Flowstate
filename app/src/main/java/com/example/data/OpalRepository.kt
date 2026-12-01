@@ -157,6 +157,9 @@ class OpalRepository private constructor(private val context: Context) {
     private val _focusHistory = MutableStateFlow<List<FocusTimerHistoryEntry>>(emptyList())
     val focusHistory: StateFlow<List<FocusTimerHistoryEntry>> = _focusHistory.asStateFlow()
 
+    private val _ingestedWatchSessionIds = MutableStateFlow<Set<String>>(emptySet())
+    val ingestedWatchSessionIds: StateFlow<Set<String>> = _ingestedWatchSessionIds.asStateFlow()
+
     private val _historySortOrder = MutableStateFlow(HistoryDateSortOrder.NEWEST_FIRST)
     val historySortOrder: StateFlow<HistoryDateSortOrder> = _historySortOrder.asStateFlow()
 
@@ -206,6 +209,7 @@ class OpalRepository private constructor(private val context: Context) {
         loadRoutinesFromPrefs()
         loadFocusProgressFromPrefs()
         loadFocusHistoryFromPrefs()
+        loadIngestedWatchIdsFromPrefs()
         ensureDailyRollover()
         syncStreakFromFocusHistory()
         loadDistractingUsageFromPrefs()
@@ -1220,6 +1224,169 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
+    private fun loadIngestedWatchIdsFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_focus_history_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("ingested_watch_ids_json", null) ?: return
+            val arr = JSONArray(raw)
+            val parsed = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val sid = arr.optString(i, "").trim()
+                if (sid.isNotEmpty()) parsed.add(sid)
+            }
+            _ingestedWatchSessionIds.value = parsed
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveIngestedWatchIdsToPrefs(ids: Set<String>) {
+        try {
+            val arr = JSONArray()
+            ids.toList().takeLast(200).forEach { arr.put(it) }
+            context.getSharedPreferences("apex_focus_history_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("ingested_watch_ids_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun ingestWatchSyncPayload(
+        rawPayloadJson: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<String> {
+        val obj = try {
+            JSONObject(rawPayloadJson)
+        } catch (_: Throwable) {
+            return _ingestedWatchSessionIds.value.toList()
+        }
+
+        ensureDailyRollover(nowMillis)
+        val incomingArr = obj.optJSONArray("completedSessions")
+        val existingHistory = _focusHistory.value
+        val existingIds = _ingestedWatchSessionIds.value.toMutableSet()
+        val newEntries = mutableListOf<FocusTimerHistoryEntry>()
+
+        if (incomingArr != null) {
+            for (i in 0 until incomingArr.length()) {
+                val item = incomingArr.optJSONObject(i) ?: continue
+                val id = item.optString("id", "").trim()
+                val ended = item.optLong("endedAtMillis", 0L)
+                val startedRaw = item.optLong("startedAtMillis", 0L)
+                if (id.isEmpty() || ended <= 0L) continue
+                val started = if (startedRaw > 0L) startedRaw else ended
+
+                val alreadyKnownId = id in existingIds || existingHistory.any { it.id == id }
+                if (alreadyKnownId) {
+                    existingIds.add(id)
+                    continue
+                }
+
+                val overlapsExisting = (existingHistory + newEntries).any { existing ->
+                    kotlin.math.abs(existing.startedAtMillis - started) <= 20_000L &&
+                        kotlin.math.abs(existing.endedAtMillis - ended) <= 20_000L
+                }
+                if (overlapsExisting) {
+                    existingIds.add(id)
+                    continue
+                }
+
+                val intendedSecs = item.optInt("intendedDurationSeconds", 1500).coerceAtLeast(1)
+                val actualSecs = item.optInt("actualDurationSeconds", 0).coerceAtLeast(0)
+                val rawMode = item.optString("modeTitle", "Pomodoro").ifBlank { "Pomodoro" }
+                val modeTitle = if (rawMode.contains("Watch", ignoreCase = true)) {
+                    rawMode
+                } else {
+                    "$rawMode (Watch)"
+                }
+                val isLockdown = item.optBoolean("isLockdownMode", true)
+                val completedNaturally = item.optBoolean("completedNaturally", true)
+                val earnedPoints = item.optInt("earnedPoints", 0).coerceAtLeast(0)
+
+                val entry = FocusTimerHistoryEntry(
+                    id = id,
+                    startedAtMillis = started,
+                    endedAtMillis = ended,
+                    intendedDurationSeconds = intendedSecs,
+                    actualDurationSeconds = actualSecs,
+                    modeTitle = modeTitle,
+                    isLockdownMode = isLockdown,
+                    completedNaturally = completedNaturally,
+                    earnedPoints = earnedPoints
+                )
+                newEntries.add(entry)
+                existingIds.add(id)
+
+                if (earnedPoints > 0) {
+                    val mins = (actualSecs / 60).coerceAtLeast(1)
+                    val isSessionToday = currentLocalDateKey(ended) == currentLocalDateKey(nowMillis)
+                    if (isSessionToday) {
+                        awardFocusPoints(
+                            points = earnedPoints,
+                            reason = "Watch $rawMode ($mins min)",
+                            category = "SESSION",
+                            nowMillis = nowMillis
+                        )
+                    } else {
+                        val cur = _focusProgress.value
+                        val newCareer = (cur.careerPoints + earnedPoints).coerceAtLeast(0)
+                        val evt = FocusPointEvent(
+                            id = "EVT_${ended}_${id}",
+                            timestamp = ended,
+                            pointsDelta = earnedPoints,
+                            reason = "Watch $rawMode ($mins min)",
+                            category = "SESSION"
+                        )
+                        val updatedProg = cur.copy(
+                            careerPoints = newCareer,
+                            milestones = cur.milestones.map { m ->
+                                val unlocked = when (m.id) {
+                                    "M1" -> true
+                                    "M3" -> m.isUnlocked || newCareer >= 250
+                                    "M4" -> m.isUnlocked || newCareer >= 1500
+                                    else -> m.isUnlocked
+                                }
+                                m.copy(isUnlocked = unlocked)
+                            },
+                            recentPointEvents = (listOf(evt) + cur.recentPointEvents).take(10)
+                        )
+                        _focusProgress.value = updatedProg
+                        saveFocusProgressToPrefs(updatedProg, nowMillis)
+                    }
+                }
+            }
+        }
+
+        if (newEntries.isNotEmpty()) {
+            val mergedHistory = (_focusHistory.value + newEntries)
+                .distinctBy { it.id }
+                .sortedBy { it.startedAtMillis }
+            _focusHistory.value = mergedHistory
+            saveFocusHistoryToPrefs(mergedHistory)
+            syncStreakFromFocusHistory(nowMillis)
+        }
+
+        val watchCheckInTs = obj.optLong("lastCheckInTimestamp", 0L)
+        if (watchCheckInTs > 0L) {
+            val checkInKey = currentLocalDateKey(watchCheckInTs)
+            val todayKey = currentLocalDateKey(nowMillis)
+            if (checkInKey == todayKey && !_focusProgress.value.hasClaimedDailyCheckInToday(nowMillis)) {
+                awardFocusPoints(30, "Watch Daily Check-In Completed", "STREAK", watchCheckInTs)
+                val updatedProgress = _focusProgress.value.copy(
+                    lastCheckInTimestamp = watchCheckInTs,
+                    dailyResetDateKey = todayKey
+                )
+                _focusProgress.value = updatedProgress
+                saveFocusProgressToPrefs(updatedProgress, nowMillis)
+            }
+        }
+
+        _ingestedWatchSessionIds.value = existingIds
+        saveIngestedWatchIdsToPrefs(existingIds)
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
+        return existingIds.toList()
+    }
+
     fun recordDistractingAppOpen(
         packageName: String,
         appName: String,
@@ -1586,6 +1753,37 @@ class OpalRepository private constructor(private val context: Context) {
             _routines.value = mergedRoutines
             saveRoutinesToPrefs(mergedRoutines)
         }
+        if (payload.focusSessions.isNotEmpty()) {
+            val existingHistory = _focusHistory.value
+            val updatedIngested = _ingestedWatchSessionIds.value.toMutableSet()
+            val addedEntries = mutableListOf<FocusTimerHistoryEntry>()
+            for (restored in payload.focusSessions) {
+                val idMatch = existingHistory.any { it.id == restored.id } || restored.id in updatedIngested
+                val timeOverlap = (existingHistory + addedEntries).any { existing ->
+                    kotlin.math.abs(existing.startedAtMillis - restored.startedAtMillis) <= 20_000L &&
+                        kotlin.math.abs(existing.endedAtMillis - restored.endedAtMillis) <= 20_000L
+                }
+                if (restored.modeTitle.contains("Watch", ignoreCase = true) || restored.id.startsWith("WFH_")) {
+                    updatedIngested.add(restored.id)
+                }
+                if (!idMatch && !timeOverlap) {
+                    addedEntries.add(restored)
+                }
+            }
+            if (addedEntries.isNotEmpty()) {
+                val mergedHistory = (existingHistory + addedEntries)
+                    .distinctBy { it.id }
+                    .sortedBy { it.startedAtMillis }
+                _focusHistory.value = mergedHistory
+                saveFocusHistoryToPrefs(mergedHistory)
+            }
+            if (updatedIngested != _ingestedWatchSessionIds.value) {
+                _ingestedWatchSessionIds.value = updatedIngested
+                saveIngestedWatchIdsToPrefs(updatedIngested)
+            }
+            syncStreakFromFocusHistory()
+        }
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
     private fun loadDailyScreenTimeFromPrefs() {

@@ -105,6 +105,33 @@ service cloud.firestore {
              (data.blockedAppPackages.size() == 0 || data.blockedAppPackages[0] is string);
     }
 
+    function isValidFocusSessionBackup(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.startedAtMillis is int &&
+             data.startedAtMillis >= 0 &&
+             data.endedAtMillis is int &&
+             data.endedAtMillis >= 0 &&
+             data.intendedDurationSeconds is int &&
+             data.intendedDurationSeconds >= 1 &&
+             data.intendedDurationSeconds <= 86400 &&
+             data.actualDurationSeconds is int &&
+             data.actualDurationSeconds >= 0 &&
+             data.actualDurationSeconds <= 86400 &&
+             data.modeTitle is string &&
+             data.modeTitle.size() >= 1 &&
+             data.modeTitle.size() <= 60 &&
+             data.lockdownMode is bool &&
+             data.completedNaturally is bool &&
+             data.earnedPoints is int &&
+             data.earnedPoints >= 0 &&
+             data.earnedPoints <= 100000 &&
+             data.sourceDevice is string &&
+             data.sourceDevice.size() >= 1 &&
+             data.sourceDevice.size() <= 60;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
@@ -283,6 +310,70 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(routineId);
+      }
+
+      match /focus_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'startedAtMillis',
+                           'endedAtMillis',
+                           'intendedDurationSeconds',
+                           'actualDurationSeconds',
+                           'modeTitle',
+                           'lockdownMode',
+                           'completedNaturally',
+                           'earnedPoints',
+                           'sourceDevice',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'startedAtMillis',
+                           'endedAtMillis',
+                           'intendedDurationSeconds',
+                           'actualDurationSeconds',
+                           'modeTitle',
+                           'lockdownMode',
+                           'completedNaturally',
+                           'earnedPoints',
+                           'sourceDevice',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidFocusSessionBackup(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidFocusSessionBackup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'startedAtMillis',
+                           'endedAtMillis',
+                           'intendedDurationSeconds',
+                           'actualDurationSeconds',
+                           'modeTitle',
+                           'lockdownMode',
+                           'completedNaturally',
+                           'earnedPoints',
+                           'sourceDevice',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
       }
     }
   }

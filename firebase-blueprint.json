@@ -194,6 +194,77 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FocusSessionCloudDoc": {
+      "title": "FocusSessionCloudDoc",
+      "description": "Individual completed or stopped focus/Pomodoro session from phone or Wear OS watch.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the session owner."
+        },
+        "startedAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis when the focus session started."
+        },
+        "endedAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis when the focus session ended."
+        },
+        "intendedDurationSeconds": {
+          "type": "integer",
+          "description": "Planned session duration in seconds."
+        },
+        "actualDurationSeconds": {
+          "type": "integer",
+          "description": "Actual focused duration in seconds."
+        },
+        "modeTitle": {
+          "type": "string",
+          "description": "Focus mode title (e.g. Pomodoro, Quick Reset, Deep Work)."
+        },
+        "lockdownMode": {
+          "type": "boolean",
+          "description": "Whether strict app shielding was active."
+        },
+        "completedNaturally": {
+          "type": "boolean",
+          "description": "Whether the timer finished naturally without early stop."
+        },
+        "earnedPoints": {
+          "type": "integer",
+          "description": "Points earned for this session."
+        },
+        "sourceDevice": {
+          "type": "string",
+          "description": "Device origin label (Phone or Watch)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on each update."
+        }
+      },
+      "required": [
+        "userId",
+        "startedAtMillis",
+        "endedAtMillis",
+        "intendedDurationSeconds",
+        "actualDurationSeconds",
+        "modeTitle",
+        "lockdownMode",
+        "completedNaturally",
+        "earnedPoints",
+        "sourceDevice",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -214,6 +285,12 @@
         "$ref": "#/entities/RoutineCloudDoc"
       },
       "description": "Per-user focus curfew routine backups."
+    },
+    "/users/{userId}/focus_sessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/FocusSessionCloudDoc"
+      },
+      "description": "Per-user individual focus/Pomodoro sessions synced from phone and watch."
     }
   }
 }

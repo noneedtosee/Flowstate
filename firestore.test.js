@@ -266,4 +266,70 @@ test("Cross-user isolation: Bob cannot read or modify Alice's data", async () =>
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("routines").get()
   );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("focus_sessions").get()
+  );
+});
+
+test("Authenticated owner: focus_sessions subcollection enforces schema and isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("focus_sessions")
+      .doc("WFH_1700000000000_1")
+      .set({
+        userId: ALICE_UID,
+        startedAtMillis: 1700000000000,
+        endedAtMillis: 1700001500000,
+        intendedDurationSeconds: 1500,
+        actualDurationSeconds: 1500,
+        modeTitle: "Pomodoro (Watch)",
+        lockdownMode: true,
+        completedNaturally: true,
+        earnedPoints: 37,
+        sourceDevice: "Watch",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("focus_sessions")
+      .doc("WFH_1700000000000_1")
+      .update({
+        earnedPoints: 40,
+        updatedAt: updated,
+      })
+  );
+
+  // Reject ghost field / tampered points beyond bounds
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("focus_sessions")
+      .doc("WFH_BAD")
+      .set({
+        userId: ALICE_UID,
+        startedAtMillis: 1700000000000,
+        endedAtMillis: 1700001500000,
+        intendedDurationSeconds: 1500,
+        actualDurationSeconds: 1500,
+        modeTitle: "Pomodoro",
+        lockdownMode: true,
+        completedNaturally: true,
+        earnedPoints: 9999999,
+        sourceDevice: "Watch",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
 });

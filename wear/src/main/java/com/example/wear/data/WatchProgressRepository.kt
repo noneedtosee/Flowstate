@@ -8,11 +8,13 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.annotation.VisibleForTesting
 import com.example.wear.cloud.WatchCloudSyncManager
-import com.example.wear.model.DiscoveredPhone
+import com.example.wear.model.WatchFocusSessionRecord
 import com.example.wear.model.WatchSnapshot
+import com.example.wear.model.WatchSyncUploadPayload
 import com.example.wear.model.WatchUiState
 import com.example.wear.model.currentWatchDateKey
 import com.example.wear.sync.WatchDirectWifiClient
+import com.example.wear.tile.FlowstateTileUpdater
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.wearable.DataMapItem
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import java.nio.charset.StandardCharsets
 
 class WatchProgressRepository private constructor(private val context: Context) {
@@ -34,15 +37,20 @@ class WatchProgressRepository private constructor(private val context: Context) 
     companion object {
         const val PATH_SYNC_STATE = "/flowstate/sync_state"
         const val PATH_WATCH_COMMAND = "/flowstate/watch_command"
+        const val PATH_WATCH_SYNC_UPLOAD = "/flowstate/watch_upload"
         const val KEY_STATE_JSON = "state_json"
 
         private const val PREFS_NAME = "flowstate_wear_prefs"
         private const val PREF_SNAPSHOT_JSON = "snapshot_json"
+        private const val PREF_WATCH_SESSIONS_JSON = "watch_sessions_json"
+        private const val PREF_SYNCED_SESSION_IDS_JSON = "synced_session_ids_json"
+        private const val PREF_PENDING_CHECKIN_MS = "pending_checkin_ms"
         private const val PREF_LAST_SYNCED_MS = "last_synced_ms"
         private const val PREF_DIRECT_HOST = "direct_phone_host"
         private const val PREF_DIRECT_PORT = "direct_phone_port"
         private const val PREF_DIRECT_PIN = "direct_phone_pin"
         private const val PREF_DIRECT_NAME = "direct_phone_name"
+        private const val MAX_STORED_SESSIONS = 60
 
         @Volatile
         private var INSTANCE: WatchProgressRepository? = null
@@ -145,7 +153,8 @@ class WatchProgressRepository private constructor(private val context: Context) 
         tickerJob?.cancel()
         tickerJob = null
         ensureDailyRollover(nowMillis)
-        val current = _uiState.value.snapshot
+        val currentState = _uiState.value
+        val current = currentState.snapshot
         if (!current.isRunning) return
 
         val remaining = if (current.isPaused || current.stintEndTimeMillis <= 0L) {
@@ -163,6 +172,25 @@ class WatchProgressRepository private constructor(private val context: Context) 
         val completedMinutes = actualSeconds / 60
         val earnedPts = if (completedMinutes >= 1) (completedMinutes * 1.5f).toInt().coerceAtLeast(5) else 0
 
+        val existingSessions = currentState.watchSessions
+        val updatedSessions = if (actualSeconds >= 1) {
+            val startedMs = if (current.startedAtMillis > 0L) current.startedAtMillis else (nowMillis - actualSeconds * 1000L)
+            val record = WatchFocusSessionRecord(
+                id = "WFH_${nowMillis}_${existingSessions.size + 1}",
+                startedAtMillis = startedMs,
+                endedAtMillis = nowMillis,
+                intendedDurationSeconds = current.totalSeconds,
+                actualDurationSeconds = actualSeconds,
+                modeTitle = current.modeTitle,
+                isLockdownMode = current.isLockdownMode,
+                completedNaturally = false,
+                earnedPoints = earnedPts
+            )
+            (existingSessions + record).takeLast(MAX_STORED_SESSIONS)
+        } else {
+            existingSessions
+        }
+
         val newTodaySeconds = current.todayFocusedSeconds + actualSeconds
         val goalSeconds = current.dailyFocusGoalMinutes.coerceIn(5, 360) * 60
         val newlyMetGoal = !current.isDailyGoalMet && newTodaySeconds >= goalSeconds
@@ -179,18 +207,25 @@ class WatchProgressRepository private constructor(private val context: Context) 
             careerPoints = current.careerPoints + earnedPts,
             pointsEarnedToday = current.pointsEarnedToday + earnedPts,
             streakDays = nextStreak,
-            bestStreakDays = maxOf(current.bestStreakDays, nextStreak)
+            bestStreakDays = maxOf(current.bestStreakDays, nextStreak),
+            completedSessions = updatedSessions
         )
         val note = if (earnedPts > 0) "Saved +$earnedPts PTS" else "Session stopped"
-        commitSnapshot(updated, statusMessage = note)
+        commitState(
+            snapshot = updated,
+            watchSessions = updatedSessions,
+            statusMessage = note
+        )
         vibratePulse(longPulse = false)
         sendWatchCommand("STOP_FOCUS")
+        uploadWatchProgressIfConnected()
         syncWithGoogleCloudIfSignedIn()
     }
 
     fun claimDailyCheckIn(nowMillis: Long = System.currentTimeMillis()) {
         ensureDailyRollover(nowMillis)
-        val current = _uiState.value.snapshot
+        val currentState = _uiState.value
+        val current = currentState.snapshot
         if (current.hasClaimedDailyCheckInToday) {
             commitSnapshot(current, statusMessage = "Already checked in today")
             return
@@ -200,11 +235,17 @@ class WatchProgressRepository private constructor(private val context: Context) 
             dateKey = currentWatchDateKey(nowMillis),
             careerPoints = current.careerPoints + 30,
             pointsEarnedToday = current.pointsEarnedToday + 30,
-            hasClaimedDailyCheckInToday = true
+            hasClaimedDailyCheckInToday = true,
+            lastCheckInTimestamp = nowMillis
         )
-        commitSnapshot(updated, statusMessage = "+30 PTS claimed!")
+        commitState(
+            snapshot = updated,
+            pendingCheckInTimestamp = nowMillis,
+            statusMessage = "+30 PTS claimed!"
+        )
         vibratePulse(longPulse = true)
         sendWatchCommand("CLAIM_CHECKIN")
+        uploadWatchProgressIfConnected()
         syncWithGoogleCloudIfSignedIn()
     }
 
@@ -232,8 +273,28 @@ class WatchProgressRepository private constructor(private val context: Context) 
         val newlyMetGoal = !current.isDailyGoalMet && newTodaySeconds >= goalSeconds
         val nextStreak = if (newlyMetGoal) current.streakDays + 1 else current.streakDays
 
+        val existingSessions = _uiState.value.watchSessions
+        val startedMs = if (current.startedAtMillis > 0L) {
+            current.startedAtMillis
+        } else {
+            (nowMillis - current.totalSeconds * 1000L).coerceAtLeast(0L)
+        }
+        val record = WatchFocusSessionRecord(
+            id = "WFH_${nowMillis}_${existingSessions.size + 1}",
+            startedAtMillis = startedMs,
+            endedAtMillis = nowMillis,
+            intendedDurationSeconds = current.totalSeconds,
+            actualDurationSeconds = current.totalSeconds,
+            modeTitle = current.modeTitle,
+            isLockdownMode = current.isLockdownMode,
+            completedNaturally = true,
+            earnedPoints = earnedPts
+        )
+        val updatedSessions = (existingSessions + record).takeLast(MAX_STORED_SESSIONS)
+
         val updated = current.copy(
             updatedAtMillis = nowMillis,
+            dateKey = currentWatchDateKey(nowMillis),
             isRunning = false,
             isPaused = false,
             remainingSeconds = current.totalSeconds,
@@ -243,22 +304,117 @@ class WatchProgressRepository private constructor(private val context: Context) 
             careerPoints = current.careerPoints + earnedPts,
             pointsEarnedToday = current.pointsEarnedToday + earnedPts,
             streakDays = nextStreak,
-            bestStreakDays = maxOf(current.bestStreakDays, nextStreak)
+            bestStreakDays = maxOf(current.bestStreakDays, nextStreak),
+            completedSessions = updatedSessions
         )
-        commitSnapshot(updated, statusMessage = "Completed! +$earnedPts PTS")
+        commitState(
+            snapshot = updated,
+            watchSessions = updatedSessions,
+            statusMessage = "Completed! +$earnedPts PTS"
+        )
         vibratePulse(longPulse = true)
+        uploadWatchProgressIfConnected()
         syncWithGoogleCloudIfSignedIn()
+    }
+
+    fun buildUploadPayload(nowMillis: Long = System.currentTimeMillis()): WatchSyncUploadPayload {
+        val state = _uiState.value
+        val snap = state.snapshot
+        return WatchSyncUploadPayload(
+            dateKey = currentWatchDateKey(nowMillis),
+            updatedAtMillis = snap.updatedAtMillis.takeIf { it > 0L } ?: nowMillis,
+            watchCareerPoints = snap.careerPoints,
+            watchPointsEarnedToday = snap.pointsEarnedToday,
+            lastCheckInTimestamp = maxOf(state.pendingCheckInTimestamp, snap.lastCheckInTimestamp),
+            completedSessions = state.watchSessions.takeLast(40)
+        )
+    }
+
+    fun buildUploadPayloadJson(nowMillis: Long = System.currentTimeMillis()): String {
+        return buildUploadPayload(nowMillis).toJson()
     }
 
     fun applyRemoteSnapshotJson(rawJson: String, nowMillis: Long = System.currentTimeMillis()) {
         val incoming = WatchSnapshot.fromJson(rawJson, nowMillis) ?: return
-        val local = _uiState.value.snapshot
+        val state = _uiState.value
+        val local = state.snapshot
         val sameDay = local.dateKey == incoming.dateKey
         val localIsNewer = local.updatedAtMillis > incoming.updatedAtMillis
         val keepLocalSession = local.isRunning && local.startedAtMillis > incoming.updatedAtMillis
 
-        val merged = when {
-            keepLocalSession -> incoming.copy(
+        val updatedSyncedIds = (state.syncedSessionIds + incoming.syncedWatchSessionIds).toSet()
+        val mergedSessions = (state.watchSessions + incoming.completedSessions)
+            .distinctBy { it.id }
+            .sortedBy { it.startedAtMillis }
+            .takeLast(MAX_STORED_SESSIONS)
+
+        val stillUnsynced = mergedSessions.filter { it.id !in updatedSyncedIds }
+        val unsyncedPoints = stillUnsynced.sumOf { it.earnedPoints.coerceAtLeast(0) }
+        val unsyncedTodaySeconds = stillUnsynced
+            .filter { it.dateKey == incoming.dateKey }
+            .sumOf { it.actualDurationSeconds.coerceAtLeast(0) }
+
+        val checkInWasSynced = incoming.hasClaimedDailyCheckInToday && sameDay
+        val remainingPendingCheckIn = when {
+            checkInWasSynced -> 0L
+            state.pendingCheckInTimestamp > 0L -> state.pendingCheckInTimestamp
+            else -> 0L
+        }
+        val unackedCheckInPoints = if (remainingPendingCheckIn > 0L && sameDay) 30 else 0
+        val resolvedCheckInToday = if (sameDay) {
+            incoming.hasClaimedDailyCheckInToday ||
+                (local.hasClaimedDailyCheckInToday && localIsNewer) ||
+                remainingPendingCheckIn > 0L
+        } else {
+            incoming.hasClaimedDailyCheckInToday
+        }
+
+        val resolvedCareerPoints = if (stillUnsynced.isEmpty() && unackedCheckInPoints == 0) {
+            if (localIsNewer && sameDay) maxOf(local.careerPoints, incoming.careerPoints) else incoming.careerPoints
+        } else {
+            maxOf(
+                local.careerPoints,
+                incoming.careerPoints + unsyncedPoints + unackedCheckInPoints
+            )
+        }
+
+        val resolvedPointsToday = if (sameDay) {
+            if (stillUnsynced.isEmpty() && unackedCheckInPoints == 0) {
+                if (localIsNewer) maxOf(local.pointsEarnedToday, incoming.pointsEarnedToday) else incoming.pointsEarnedToday
+            } else {
+                val unsyncedTodayPoints = stillUnsynced
+                    .filter { it.dateKey == incoming.dateKey }
+                    .sumOf { it.earnedPoints.coerceAtLeast(0) }
+                maxOf(
+                    local.pointsEarnedToday,
+                    incoming.pointsEarnedToday + unsyncedTodayPoints + unackedCheckInPoints
+                )
+            }
+        } else {
+            val unsyncedTodayPoints = stillUnsynced
+                .filter { it.dateKey == incoming.dateKey }
+                .sumOf { it.earnedPoints.coerceAtLeast(0) }
+            incoming.pointsEarnedToday + unsyncedTodayPoints
+        }
+
+        val resolvedTodayFocusedSeconds = if (sameDay) {
+            maxOf(
+                if (localIsNewer) local.todayFocusedSeconds else 0,
+                incoming.todayFocusedSeconds + unsyncedTodaySeconds
+            )
+        } else {
+            incoming.todayFocusedSeconds + unsyncedTodaySeconds
+        }
+
+        val newlySyncedCount = (incoming.syncedWatchSessionIds.toSet() - state.syncedSessionIds).size
+        val statusText = when {
+            newlySyncedCount == 1 -> "Synced 1 session to phone"
+            newlySyncedCount > 1 -> "Synced $newlySyncedCount sessions to phone"
+            else -> "Synced with phone"
+        }
+
+        val baseMerged = if (keepLocalSession) {
+            incoming.copy(
                 updatedAtMillis = maxOf(local.updatedAtMillis, incoming.updatedAtMillis),
                 isRunning = local.isRunning,
                 isPaused = local.isPaused,
@@ -267,33 +423,40 @@ class WatchProgressRepository private constructor(private val context: Context) 
                 totalSeconds = local.totalSeconds,
                 remainingSeconds = local.remainingSeconds,
                 stintEndTimeMillis = local.stintEndTimeMillis,
-                startedAtMillis = local.startedAtMillis,
-                careerPoints = maxOf(local.careerPoints, incoming.careerPoints),
-                pointsEarnedToday = if (sameDay) maxOf(local.pointsEarnedToday, incoming.pointsEarnedToday) else incoming.pointsEarnedToday,
-                todayFocusedSeconds = if (sameDay) maxOf(local.todayFocusedSeconds, incoming.todayFocusedSeconds) else incoming.todayFocusedSeconds,
-                streakDays = maxOf(local.streakDays, incoming.streakDays),
-                bestStreakDays = maxOf(local.bestStreakDays, incoming.bestStreakDays),
-                hasClaimedDailyCheckInToday = if (sameDay) (local.hasClaimedDailyCheckInToday || incoming.hasClaimedDailyCheckInToday) else incoming.hasClaimedDailyCheckInToday
+                startedAtMillis = local.startedAtMillis
             )
-            localIsNewer && sameDay -> incoming.copy(
-                updatedAtMillis = local.updatedAtMillis,
-                careerPoints = maxOf(local.careerPoints, incoming.careerPoints),
-                pointsEarnedToday = maxOf(local.pointsEarnedToday, incoming.pointsEarnedToday),
-                todayFocusedSeconds = maxOf(local.todayFocusedSeconds, incoming.todayFocusedSeconds),
-                streakDays = maxOf(local.streakDays, incoming.streakDays),
-                bestStreakDays = maxOf(local.bestStreakDays, incoming.bestStreakDays),
-                hasClaimedDailyCheckInToday = local.hasClaimedDailyCheckInToday || incoming.hasClaimedDailyCheckInToday
-            )
-            else -> incoming
+        } else {
+            incoming
         }
 
-        _uiState.value = _uiState.value.copy(
+        val merged = baseMerged.copy(
+            updatedAtMillis = if (localIsNewer && sameDay) local.updatedAtMillis else incoming.updatedAtMillis,
+            careerPoints = resolvedCareerPoints,
+            pointsEarnedToday = resolvedPointsToday,
+            todayFocusedSeconds = resolvedTodayFocusedSeconds,
+            streakDays = maxOf(incoming.streakDays, if (stillUnsynced.isNotEmpty()) local.streakDays else 0),
+            bestStreakDays = maxOf(local.bestStreakDays, incoming.bestStreakDays),
+            hasClaimedDailyCheckInToday = resolvedCheckInToday,
+            lastCheckInTimestamp = maxOf(incoming.lastCheckInTimestamp, remainingPendingCheckIn),
+            completedSessions = mergedSessions
+        )
+
+        _uiState.value = state.copy(
             snapshot = merged,
+            watchSessions = mergedSessions,
+            syncedSessionIds = updatedSyncedIds,
+            pendingCheckInTimestamp = remainingPendingCheckIn,
             lastSyncedAtMillis = nowMillis,
             isSyncing = false,
-            statusMessage = "Synced with phone"
+            statusMessage = statusText
         )
-        saveToPrefs(merged, nowMillis)
+        saveAllToPrefs(
+            snapshot = merged,
+            watchSessions = mergedSessions,
+            syncedIds = updatedSyncedIds,
+            pendingCheckInTimestamp = remainingPendingCheckIn,
+            lastSyncedAtMillis = nowMillis
+        )
 
         if (merged.isRunning && !merged.isPaused) {
             startTicker()
@@ -321,7 +484,12 @@ class WatchProgressRepository private constructor(private val context: Context) 
                         connectedPhoneName = primaryNode?.displayName
                     )
                     if (primaryNode != null) {
-                        sendWatchCommand("REQUEST_SYNC")
+                        val state = _uiState.value
+                        if (state.unsyncedSessionCount > 0 || state.pendingCheckInTimestamp > 0L) {
+                            sendWatchUploadToNodes()
+                        } else {
+                            sendWatchCommand("REQUEST_SYNC")
+                        }
                     }
                 }
                 .addOnFailureListener {
@@ -405,16 +573,35 @@ class WatchProgressRepository private constructor(private val context: Context) 
         if (_uiState.value.isCloudSyncing) return
         _uiState.value = _uiState.value.copy(isCloudSyncing = true)
         scope.launch {
-            val result = WatchCloudSyncManager.syncWithCloud(context, _uiState.value.snapshot)
-            result.onSuccess { merged ->
+            val currentState = _uiState.value
+            val result = WatchCloudSyncManager.syncWithCloud(
+                context = context,
+                localSnapshot = currentState.snapshot,
+                localSessions = currentState.watchSessions
+            )
+            result.onSuccess { outcome ->
                 val now = System.currentTimeMillis()
+                val updatedSyncedIds = currentState.syncedSessionIds + outcome.syncedSessionIds
+                val updatedSessions = outcome.mergedSnapshot.completedSessions
+                val merged = outcome.mergedSnapshot.copy(
+                    hasClaimedDailyCheckInToday = currentState.snapshot.hasClaimedDailyCheckInToday ||
+                        outcome.mergedSnapshot.hasClaimedDailyCheckInToday
+                )
                 _uiState.value = _uiState.value.copy(
                     snapshot = merged,
+                    watchSessions = updatedSessions,
+                    syncedSessionIds = updatedSyncedIds,
                     lastSyncedAtMillis = now,
                     isCloudSyncing = false,
                     statusMessage = "Synced with Google Cloud"
                 )
-                saveToPrefs(merged, now)
+                saveAllToPrefs(
+                    snapshot = merged,
+                    watchSessions = updatedSessions,
+                    syncedIds = updatedSyncedIds,
+                    pendingCheckInTimestamp = _uiState.value.pendingCheckInTimestamp,
+                    lastSyncedAtMillis = now
+                )
                 vibratePulse(longPulse = false)
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -477,7 +664,8 @@ class WatchProgressRepository private constructor(private val context: Context) 
             pairingError = null
         )
         scope.launch {
-            val result = WatchDirectWifiClient.fetchSnapshot(cleanHost, safePort, cleanPin)
+            val uploadJson = buildUploadPayloadJson()
+            val result = WatchDirectWifiClient.syncWithPhone(cleanHost, safePort, cleanPin, uploadJson)
             result.onSuccess { json ->
                 val resolvedName = phoneName?.takeIf { it.isNotBlank() } ?: cleanHost
                 directPhonePin = cleanPin
@@ -529,7 +717,8 @@ class WatchProgressRepository private constructor(private val context: Context) 
 
         _uiState.value = _uiState.value.copy(isSyncing = true)
         scope.launch {
-            val result = WatchDirectWifiClient.fetchSnapshot(host, port, pin)
+            val uploadJson = buildUploadPayloadJson()
+            val result = WatchDirectWifiClient.syncWithPhone(host, port, pin, uploadJson)
             result.onSuccess { json ->
                 applyRemoteSnapshotJson(json)
             }.onFailure { err ->
@@ -593,11 +782,66 @@ class WatchProgressRepository private constructor(private val context: Context) 
     }
 
     private fun commitSnapshot(snapshot: WatchSnapshot, statusMessage: String?) {
-        _uiState.value = _uiState.value.copy(
+        commitState(
             snapshot = snapshot,
             statusMessage = statusMessage
         )
-        saveToPrefs(snapshot, _uiState.value.lastSyncedAtMillis)
+    }
+
+    private fun commitState(
+        snapshot: WatchSnapshot,
+        watchSessions: List<WatchFocusSessionRecord> = _uiState.value.watchSessions,
+        syncedIds: Set<String> = _uiState.value.syncedSessionIds,
+        pendingCheckInTimestamp: Long = _uiState.value.pendingCheckInTimestamp,
+        statusMessage: String?
+    ) {
+        _uiState.value = _uiState.value.copy(
+            snapshot = snapshot,
+            watchSessions = watchSessions,
+            syncedSessionIds = syncedIds,
+            pendingCheckInTimestamp = pendingCheckInTimestamp,
+            statusMessage = statusMessage
+        )
+        saveAllToPrefs(
+            snapshot = snapshot,
+            watchSessions = watchSessions,
+            syncedIds = syncedIds,
+            pendingCheckInTimestamp = pendingCheckInTimestamp,
+            lastSyncedAtMillis = _uiState.value.lastSyncedAtMillis
+        )
+    }
+
+    private fun uploadWatchProgressIfConnected() {
+        sendWatchUploadToNodes()
+        val host = _uiState.value.directPhoneHost
+        val port = _uiState.value.directPhonePort
+        val pin = directPhonePin
+        if (!host.isNullOrBlank() && pin.isNotBlank()) {
+            scope.launch {
+                val uploadJson = buildUploadPayloadJson()
+                val result = WatchDirectWifiClient.syncWithPhone(host, port, pin, uploadJson)
+                result.onSuccess { json ->
+                    applyRemoteSnapshotJson(json)
+                }
+            }
+        }
+    }
+
+    private fun sendWatchUploadToNodes() {
+        if (!isPlayServicesAvailable()) return
+        try {
+            val payload = buildUploadPayloadJson().toByteArray(StandardCharsets.UTF_8)
+            Wearable.getNodeClient(context).connectedNodes
+                .addOnSuccessListener { nodes ->
+                    val primary = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
+                    _uiState.value = _uiState.value.copy(connectedPhoneName = primary?.displayName)
+                    nodes.forEach { node ->
+                        Wearable.getMessageClient(context)
+                            .sendMessage(node.id, PATH_WATCH_SYNC_UPLOAD, payload)
+                    }
+                }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun sendWatchCommand(command: String) {
@@ -664,6 +908,9 @@ class WatchProgressRepository private constructor(private val context: Context) 
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val raw = prefs.getString(PREF_SNAPSHOT_JSON, null)
+            val rawSessions = prefs.getString(PREF_WATCH_SESSIONS_JSON, null)
+            val rawSyncedIds = prefs.getString(PREF_SYNCED_SESSION_IDS_JSON, null)
+            val pendingCheckIn = prefs.getLong(PREF_PENDING_CHECKIN_MS, 0L)
             val lastSynced = prefs.getLong(PREF_LAST_SYNCED_MS, 0L)
             val directHost = prefs.getString(PREF_DIRECT_HOST, null)?.takeIf { it.isNotBlank() }
             val directPort = prefs.getInt(PREF_DIRECT_PORT, 8765)
@@ -676,8 +923,32 @@ class WatchProgressRepository private constructor(private val context: Context) 
             } else {
                 WatchSnapshot()
             }
+
+            val parsedSessions = mutableListOf<WatchFocusSessionRecord>()
+            if (!rawSessions.isNullOrBlank()) {
+                val arr = JSONArray(rawSessions)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    WatchFocusSessionRecord.fromJsonObject(obj)?.let { parsedSessions.add(it) }
+                }
+            } else if (snapshot.completedSessions.isNotEmpty()) {
+                parsedSessions.addAll(snapshot.completedSessions)
+            }
+
+            val parsedSyncedIds = mutableSetOf<String>()
+            if (!rawSyncedIds.isNullOrBlank()) {
+                val arr = JSONArray(rawSyncedIds)
+                for (i in 0 until arr.length()) {
+                    val sid = arr.optString(i, "").trim()
+                    if (sid.isNotEmpty()) parsedSyncedIds.add(sid)
+                }
+            }
+
             _uiState.value = WatchUiState(
-                snapshot = snapshot,
+                snapshot = snapshot.copy(completedSessions = parsedSessions),
+                watchSessions = parsedSessions,
+                syncedSessionIds = parsedSyncedIds,
+                pendingCheckInTimestamp = pendingCheckIn,
                 directPhoneHost = directHost,
                 directPhonePort = directPort,
                 directPhoneName = directName,
@@ -713,13 +984,29 @@ class WatchProgressRepository private constructor(private val context: Context) 
         }
     }
 
-    private fun saveToPrefs(snapshot: WatchSnapshot, lastSyncedAtMillis: Long) {
+    private fun saveAllToPrefs(
+        snapshot: WatchSnapshot,
+        watchSessions: List<WatchFocusSessionRecord>,
+        syncedIds: Set<String>,
+        pendingCheckInTimestamp: Long,
+        lastSyncedAtMillis: Long
+    ) {
         try {
+            val sessionsJson = JSONArray().apply {
+                watchSessions.takeLast(MAX_STORED_SESSIONS).forEach { put(it.toJsonObject()) }
+            }.toString()
+            val syncedIdsJson = JSONArray().apply {
+                syncedIds.toList().takeLast(120).forEach { put(it) }
+            }.toString()
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(PREF_SNAPSHOT_JSON, snapshot.toJson())
+                .putString(PREF_WATCH_SESSIONS_JSON, sessionsJson)
+                .putString(PREF_SYNCED_SESSION_IDS_JSON, syncedIdsJson)
+                .putLong(PREF_PENDING_CHECKIN_MS, pendingCheckInTimestamp)
                 .putLong(PREF_LAST_SYNCED_MS, lastSyncedAtMillis)
                 .apply()
+            FlowstateTileUpdater.requestUpdate(context)
         } catch (_: Throwable) {
         }
     }

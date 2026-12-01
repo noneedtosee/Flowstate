@@ -10,6 +10,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.example.wear.model.WatchFocusSessionRecord
 import com.example.wear.model.WatchSnapshot
 import com.example.wear.model.currentWatchDateKey
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -25,6 +26,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+data class WatchCloudSyncOutcome(
+    val mergedSnapshot: WatchSnapshot,
+    val syncedSessionIds: Set<String>
+)
 
 object WatchCloudSyncManager {
 
@@ -122,8 +128,9 @@ object WatchCloudSyncManager {
     suspend fun syncWithCloud(
         context: Context,
         localSnapshot: WatchSnapshot,
+        localSessions: List<WatchFocusSessionRecord> = localSnapshot.completedSessions,
         nowMillis: Long = System.currentTimeMillis()
-    ): Result<WatchSnapshot> = withContext(Dispatchers.IO) {
+    ): Result<WatchCloudSyncOutcome> = withContext(Dispatchers.IO) {
         try {
             if (FirebaseApp.getApps(context).isEmpty()) {
                 FirebaseApp.initializeApp(context)
@@ -144,9 +151,33 @@ object WatchCloudSyncManager {
             val userRef = firestore.collection("users").document(uid)
             val todayKey = currentWatchDateKey(nowMillis)
             val dailyRef = userRef.collection("daily_screen_time").document(todayKey)
+            val sessionsColl = userRef.collection("focus_sessions")
 
             val profileSnap = userRef.get().await()
             val dailySnap = dailyRef.get().await()
+            val sessionsSnap = sessionsColl.get().await()
+
+            val remoteSessionIds = sessionsSnap.documents.map { it.id }.toSet()
+            val remoteSessions = sessionsSnap.documents.mapNotNull { doc ->
+                val ended = doc.getLong("endedAtMillis") ?: return@mapNotNull null
+                val started = doc.getLong("startedAtMillis") ?: ended
+                WatchFocusSessionRecord(
+                    id = doc.id,
+                    startedAtMillis = started,
+                    endedAtMillis = ended,
+                    intendedDurationSeconds = (doc.getLong("intendedDurationSeconds")?.toInt() ?: 1500).coerceAtLeast(1),
+                    actualDurationSeconds = (doc.getLong("actualDurationSeconds")?.toInt() ?: 0).coerceAtLeast(0),
+                    modeTitle = doc.getString("modeTitle")?.ifBlank { "Pomodoro" } ?: "Pomodoro",
+                    isLockdownMode = doc.getBoolean("lockdownMode") ?: true,
+                    completedNaturally = doc.getBoolean("completedNaturally") ?: true,
+                    earnedPoints = (doc.getLong("earnedPoints")?.toInt() ?: 0).coerceAtLeast(0)
+                )
+            }
+
+            val newLocalSessions = localSessions
+                .filter { sanitizeDocId(it.id) !in remoteSessionIds }
+                .takeLast(50)
+            val newLocalPoints = newLocalSessions.sumOf { it.earnedPoints.coerceAtLeast(0) }
 
             val remoteWeeklyBudget = (profileSnap.getLong("weeklyBudgetMinutes")?.toInt()
                 ?: localSnapshot.weeklyBudgetMinutes).coerceIn(60, 10080)
@@ -162,9 +193,21 @@ object WatchCloudSyncManager {
             val remoteFocusIntendedSecs = (dailySnap.getLong("focusIntendedSeconds")?.toInt() ?: 0).coerceIn(0, 172_800)
             val remoteAppOpens = (dailySnap.getLong("totalAppOpens")?.toInt() ?: 0).coerceIn(0, 50_000)
 
-            val mergedCareerPoints = maxOf(remoteCareerPoints, localSnapshot.careerPoints).coerceIn(0, 10_000_000)
+            val mergedTodayFromSessions = (remoteSessions + newLocalSessions)
+                .distinctBy { sanitizeDocId(it.id) }
+                .filter { it.dateKey == todayKey }
+                .sumOf { it.actualDurationSeconds.coerceAtLeast(0) }
+
+            val mergedCareerPoints = maxOf(
+                localSnapshot.careerPoints,
+                remoteCareerPoints + newLocalPoints
+            ).coerceIn(0, 10_000_000)
             val mergedStreakDays = maxOf(remoteStreakDays, localSnapshot.streakDays).coerceIn(0, 36_500)
-            val mergedFocusedSecs = maxOf(remoteFocusActualSecs, localSnapshot.todayFocusedSeconds).coerceIn(0, 172_800)
+            val mergedFocusedSecs = maxOf(
+                remoteFocusActualSecs,
+                localSnapshot.todayFocusedSeconds,
+                mergedTodayFromSessions
+            ).coerceIn(0, 172_800)
             val mergedIntendedSecs = maxOf(remoteFocusIntendedSecs, mergedFocusedSecs).coerceIn(0, 172_800)
             val mergedScreenTimeSecs = maxOf(remoteScreenTimeSecs, localSnapshot.todayScreenTimeMinutes * 60)
                 .coerceIn(0, 172_800)
@@ -242,7 +285,43 @@ object WatchCloudSyncManager {
                 )
             }
 
+            val uploadedIds = mutableSetOf<String>()
+            for (session in newLocalSessions) {
+                val docId = sanitizeDocId(session.id)
+                val formattedMode = if (session.modeTitle.contains("Watch", ignoreCase = true)) {
+                    session.modeTitle
+                } else {
+                    "${session.modeTitle} (Watch)"
+                }.take(60)
+                val docRef = sessionsColl.document(docId)
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "userId" to uid,
+                        "startedAtMillis" to session.startedAtMillis.coerceAtLeast(0L),
+                        "endedAtMillis" to session.endedAtMillis.coerceAtLeast(0L),
+                        "intendedDurationSeconds" to session.intendedDurationSeconds.coerceIn(1, 86_400),
+                        "actualDurationSeconds" to session.actualDurationSeconds.coerceIn(0, 86_400),
+                        "modeTitle" to formattedMode,
+                        "lockdownMode" to session.isLockdownMode,
+                        "completedNaturally" to session.completedNaturally,
+                        "earnedPoints" to session.earnedPoints.coerceIn(0, 100_000),
+                        "sourceDevice" to "Watch",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                uploadedIds.add(session.id)
+                uploadedIds.add(docId)
+            }
+
             batch.commit().await()
+
+            val allSyncedIds = (remoteSessionIds + uploadedIds + localSessions.map { it.id }).toSet()
+            val mergedSessions = (remoteSessions + localSessions)
+                .distinctBy { it.id }
+                .sortedBy { it.startedAtMillis }
+                .takeLast(60)
 
             val mergedSnapshot = localSnapshot.copy(
                 updatedAtMillis = nowMillis,
@@ -253,14 +332,25 @@ object WatchCloudSyncManager {
                 dailyFocusGoalMinutes = remoteDailyGoal,
                 weeklyBudgetMinutes = remoteWeeklyBudget,
                 todayFocusedSeconds = mergedFocusedSecs,
-                todayScreenTimeMinutes = mergedScreenTimeSecs / 60
+                todayScreenTimeMinutes = mergedScreenTimeSecs / 60,
+                completedSessions = mergedSessions
             )
-            Result.success(mergedSnapshot)
+            Result.success(
+                WatchCloudSyncOutcome(
+                    mergedSnapshot = mergedSnapshot,
+                    syncedSessionIds = allSyncedIds
+                )
+            )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "Cloud sync failed on watch", e)
             Result.failure(e)
         }
+    }
+
+    private fun sanitizeDocId(rawId: String): String {
+        val cleaned = rawId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+        return cleaned.ifEmpty { "WFH_${System.currentTimeMillis()}" }
     }
 
     private fun resolveStringResource(context: Context, name: String): String {

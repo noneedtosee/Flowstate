@@ -78,6 +78,10 @@ dependencies {
     implementation(libs.androidx.wear)
     implementation(libs.androidx.wear.compose.material)
     implementation(libs.androidx.wear.compose.foundation)
+    implementation(libs.androidx.wear.tiles)
+    implementation(libs.androidx.wear.protolayout)
+    implementation(libs.androidx.wear.protolayout.material3)
+    implementation(libs.androidx.wear.protolayout.expression)
     implementation(libs.play.services.wearable)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
@@ -88,6 +92,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.wear.tiles.testing)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.wear.compose.ui.tooling)
 }

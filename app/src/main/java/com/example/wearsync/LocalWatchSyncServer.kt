@@ -263,6 +263,14 @@ object LocalWatchSyncServer {
                         recordWatchActivity(remoteIp)
                         writeHttpResponse(s, 200, "OK", snapshotJson)
                     }
+                    method == "POST" && path == "/sync" -> {
+                        if (bodyText.isNotBlank()) {
+                            WearableCommandHandler.ingestWatchUploadBlocking(appContext, bodyText)
+                        }
+                        val snapshotJson = buildCurrentPhoneSnapshotJson(appContext)
+                        recordWatchActivity(remoteIp)
+                        writeHttpResponse(s, 200, "OK", snapshotJson)
+                    }
                     method == "POST" && path == "/command" -> {
                         val command = (bodyJson?.optString("command", "") ?: bodyText).trim()
                         if (command.isNotEmpty()) {
@@ -293,6 +301,7 @@ object LocalWatchSyncServer {
             dailyScreenTimeHistory = repo.dailyScreenTimeHistory.value,
             distractingUsageHistory = repo.distractingAppUsageHistory.value,
             apps = repo.apps.value,
+            syncedWatchSessionIds = repo.ingestedWatchSessionIds.value,
             nowMillis = nowMillis
         )
     }

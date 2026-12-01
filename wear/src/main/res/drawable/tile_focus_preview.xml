@@ -1,0 +1,51 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp"
+    android:height="400dp"
+    android:viewportWidth="400"
+    android:viewportHeight="400">
+    <!-- Pure OLED Watch Face Background -->
+    <path
+        android:fillColor="#FF030406"
+        android:pathData="M200,0A200,200 0 1,1 199.9,0Z" />
+    <!-- Outer Progress Track Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF102536"
+        android:strokeWidth="12"
+        android:pathData="M200,18A182,182 0 1,1 199.9,18Z" />
+    <!-- Ice Sky Blue Active Arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7DD3FC"
+        android:strokeWidth="12"
+        android:strokeLineCap="round"
+        android:pathData="M200,18A182,182 0 1,1 48,300" />
+    <!-- Top Pill Title Bar -->
+    <path
+        android:fillColor="#FF151922"
+        android:pathData="M130,66L270,66A14,14 0 0,1 284,80L284,96A14,14 0 0,1 270,110L130,110A14,14 0 0,1 116,96L116,80A14,14 0 0,1 130,66Z" />
+    <!-- Status Card -->
+    <path
+        android:fillColor="#FF0D1016"
+        android:strokeColor="#FF232936"
+        android:strokeWidth="2"
+        android:pathData="M78,128L322,128A20,20 0 0,1 342,148L342,188A20,20 0 0,1 322,208L78,208A20,20 0 0,1 58,188L58,148A20,20 0 0,1 78,128Z" />
+    <!-- 15m Left Chip -->
+    <path
+        android:fillColor="#FF151922"
+        android:pathData="M62,226L134,226A22,22 0 0,1 156,248L156,270A22,22 0 0,1 134,292L62,292A22,22 0 0,1 40,270L40,248A22,22 0 0,1 62,226Z" />
+    <!-- 25m Primary Ice Sky Blue Chip -->
+    <path
+        android:fillColor="#FF7DD3FC"
+        android:pathData="M174,222L226,222A24,24 0 0,1 250,246L250,272A24,24 0 0,1 226,296L174,296A24,24 0 0,1 150,272L150,246A24,24 0 0,1 174,222Z" />
+    <!-- 45m Right Chip -->
+    <path
+        android:fillColor="#FF151922"
+        android:pathData="M266,226L338,226A22,22 0 0,1 360,248L360,270A22,22 0 0,1 338,292L266,292A22,22 0 0,1 244,270L244,248A22,22 0 0,1 266,226Z" />
+    <!-- Bottom Open App Pill -->
+    <path
+        android:fillColor="#FF151922"
+        android:strokeColor="#FF364054"
+        android:strokeWidth="2"
+        android:pathData="M116,316L284,316A22,22 0 0,1 306,338L306,348A22,22 0 0,1 284,370L116,370A22,22 0 0,1 94,348L94,338A22,22 0 0,1 116,316Z" />
+</vector>

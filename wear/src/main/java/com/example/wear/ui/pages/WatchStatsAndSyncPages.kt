@@ -79,9 +79,13 @@ import kotlinx.coroutines.launch
 fun ProgressWatchPage(
     isCurrentPage: Boolean,
     listState: ScalingLazyListState,
-    snapshot: WatchSnapshot,
+    uiState: WatchUiState,
     onClaimCheckIn: () -> Unit
 ) {
+    val snapshot = uiState.snapshot
+    val recentSessions = remember(uiState.watchSessions) {
+        uiState.watchSessions.asReversed().take(5)
+    }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
 
@@ -198,6 +202,30 @@ fun ProgressWatchPage(
                     .fillMaxWidth()
                     .testTag("watch_checkin_chip")
             )
+        }
+
+        if (recentSessions.isNotEmpty()) {
+            item {
+                ListHeader {
+                    Text(
+                        text = "WATCH SESSIONS (${uiState.watchSessions.size})",
+                        color = WatchIceBlue,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+            }
+            items(recentSessions, key = { it.id }) { session ->
+                val isSynced = session.id in uiState.syncedSessionIds
+                val mins = (session.actualDurationSeconds / 60).coerceAtLeast(1)
+                WatchMetricCard(
+                    title = if (isSynced) "SYNCED TO PHONE" else "SAVED ON WATCH",
+                    primaryValue = "${session.modeTitle} • ${mins}m",
+                    subtitle = "+${session.earnedPoints} PTS • ${if (session.completedNaturally) "Completed" else "Stopped"}",
+                    accentColor = if (isSynced) WatchIceBlue else WatchAmber
+                )
+            }
         }
     }
 }
@@ -434,6 +462,19 @@ fun SyncWatchPage(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
+                },
+                secondaryLabel = if (uiState.unsyncedSessionCount > 0) {
+                    {
+                        val count = uiState.unsyncedSessionCount
+                        Text(
+                            text = if (count == 1) "1 school session ready" else "$count school sessions ready",
+                            fontSize = 9.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    null
                 },
                 icon = {
                     Icon(

@@ -7,9 +7,15 @@ import java.nio.charset.StandardCharsets
 class PhoneWearableListenerService : WearableListenerService() {
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
-        if (messageEvent.path != WearableSyncContract.PATH_WATCH_COMMAND) return
-
-        val command = String(messageEvent.data, StandardCharsets.UTF_8).trim()
-        WearableCommandHandler.executeCommandAsync(applicationContext, command)
+        when (messageEvent.path) {
+            WearableSyncContract.PATH_WATCH_COMMAND -> {
+                val command = String(messageEvent.data, StandardCharsets.UTF_8).trim()
+                WearableCommandHandler.executeCommandAsync(applicationContext, command)
+            }
+            WearableSyncContract.PATH_WATCH_SYNC_UPLOAD -> {
+                val payload = String(messageEvent.data, StandardCharsets.UTF_8).trim()
+                WearableCommandHandler.ingestWatchUploadAsync(applicationContext, payload)
+            }
+        }
     }
 }

@@ -191,7 +191,13 @@ fun FocusDialWatchPage(
                     )
                 }
 
-                uiState.statusMessage?.let { msg ->
+                val footerText = uiState.statusMessage ?: if (uiState.unsyncedSessionCount > 0) {
+                    val count = uiState.unsyncedSessionCount
+                    if (count == 1) "1 session queued for phone" else "$count sessions queued for phone"
+                } else {
+                    null
+                }
+                footerText?.let { msg ->
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = msg,
