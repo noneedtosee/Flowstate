@@ -24,6 +24,8 @@ import com.example.model.HistoryDateSortOrder
 import com.example.model.OnboardingState
 import com.example.model.Routine
 import com.example.model.SessionMode
+import com.example.model.ShieldPolicyRules
+import com.example.model.ShieldPreset
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.service.OpalBlockerService
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +45,9 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val simulatedForegroundApp: StateFlow<AppItem?> = repository.simulatedForegroundApp
     val permissionsStatus: StateFlow<SystemPermissionsStatus> = repository.permissionsStatus
     val snoozedApps: StateFlow<Map<String, Long>> = repository.snoozedApps
+    val appUnlockCooldowns: StateFlow<Map<String, Long>> = repository.appUnlockCooldowns
+    val appDailyUnlockCounts: StateFlow<Map<String, Int>> = repository.appDailyUnlockCounts
+    val activeShieldPreset: StateFlow<ShieldPreset> = repository.activeShieldPreset
     val isTimeLimitReblock: StateFlow<Boolean> = repository.isTimeLimitReblock
     val focusHistory: StateFlow<List<FocusTimerHistoryEntry>> = repository.focusHistory
     val historySortOrder: StateFlow<HistoryDateSortOrder> = repository.historySortOrder
@@ -110,6 +115,25 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAppDailyLimit(packageName: String, limitMinutes: Int) {
         repository.setAppDailyLimit(packageName, limitMinutes)
+    }
+
+    fun applyShieldPreset(preset: ShieldPreset) {
+        repository.applyShieldPreset(preset)
+    }
+
+    fun relockAppNow(packageName: String) {
+        repository.relockAppNow(packageName)
+    }
+
+    fun recordTemptationResisted(appName: String? = null) {
+        repository.recordTemptationResisted(
+            appName = appName,
+            bonusPoints = ShieldPolicyRules.TEMPTATION_RESIST_BONUS_POINTS
+        )
+    }
+
+    fun getRequiredBreathingSeconds(packageName: String): Int {
+        return repository.getRequiredBreathingSeconds(packageName)
     }
 
     fun addOrUpdateRoutine(routine: Routine) {

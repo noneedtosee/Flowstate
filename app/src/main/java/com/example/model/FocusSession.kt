@@ -26,7 +26,7 @@ data class FocusSession(
     val lastEarnedPoints: Int = 0,
     val distractionsBlockedCount: Int = 0,
     val sessionName: String = "Deep Work Session",
-    val emergencySnoozePassesRemaining: Int = 3
+    val emergencySnoozePassesRemaining: Int = DEFAULT_DAILY_BREAK_PASSES
 ) {
     val progress: Float
         get() = if (totalSeconds <= 0) 0f

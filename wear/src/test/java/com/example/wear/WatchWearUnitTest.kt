@@ -51,6 +51,9 @@ class WatchWearUnitTest {
             weeklyBudgetMinutes = 1680,
             weeklyUsedMinutes = 620,
             weeklyPercentageUsed = 37,
+            shieldedAppsCount = 5,
+            temptationsResistedToday = 4,
+            activeBreakCount = 1,
             topApps = listOf(
                 WatchTopApp(name = "Instagram", minutes = 32, isBlocked = true),
                 WatchTopApp(name = "YouTube", minutes = 24, isBlocked = true)
@@ -64,6 +67,9 @@ class WatchWearUnitTest {
         assertEquals(900, parsed.remainingSeconds)
         assertEquals(220, parsed.careerPoints)
         assertEquals(4, parsed.streakDays)
+        assertEquals(5, parsed.shieldedAppsCount)
+        assertEquals(4, parsed.temptationsResistedToday)
+        assertEquals(1, parsed.activeBreakCount)
         assertEquals(2, parsed.topApps.size)
         assertEquals("Instagram", parsed.topApps[0].name)
         assertTrue(parsed.topApps[0].isBlocked)

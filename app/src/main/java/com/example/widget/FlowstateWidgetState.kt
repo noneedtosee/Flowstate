@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateFormat
 import android.util.Log
 import androidx.glance.appwidget.updateAll
+import com.example.model.AppItem
 import com.example.model.DailyScreenTimeStats
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
@@ -36,7 +37,10 @@ data class FlowstateWidgetSnapshot(
     val focusScore: Int = 95,
     val todayScreenTimeMinutes: Int = 0,
     val savedTimeMinutes: Int = 0,
-    val hasClaimedDailyCheckInToday: Boolean = false
+    val hasClaimedDailyCheckInToday: Boolean = false,
+    val shieldedAppsCount: Int = 0,
+    val temptationsResistedToday: Int = 0,
+    val activeBreakCount: Int = 0
 ) {
     val todayFocusedMinutes: Int
         get() = todayFocusedSeconds / 60
@@ -81,6 +85,9 @@ data class FlowstateWidgetSnapshot(
             put("todayScreenTimeMinutes", todayScreenTimeMinutes)
             put("savedTimeMinutes", savedTimeMinutes)
             put("hasClaimedDailyCheckInToday", hasClaimedDailyCheckInToday)
+            put("shieldedAppsCount", shieldedAppsCount)
+            put("temptationsResistedToday", temptationsResistedToday)
+            put("activeBreakCount", activeBreakCount)
         }.toString()
     }
 
@@ -120,7 +127,10 @@ data class FlowstateWidgetSnapshot(
                     focusScore = obj.optInt("focusScore", 95).coerceIn(0, 100),
                     todayScreenTimeMinutes = if (sameDay) obj.optInt("todayScreenTimeMinutes", 0).coerceAtLeast(0) else 0,
                     savedTimeMinutes = if (sameDay) obj.optInt("savedTimeMinutes", 0).coerceAtLeast(0) else 0,
-                    hasClaimedDailyCheckInToday = if (sameDay) obj.optBoolean("hasClaimedDailyCheckInToday", false) else false
+                    hasClaimedDailyCheckInToday = if (sameDay) obj.optBoolean("hasClaimedDailyCheckInToday", false) else false,
+                    shieldedAppsCount = obj.optInt("shieldedAppsCount", 0).coerceAtLeast(0),
+                    temptationsResistedToday = if (sameDay) obj.optInt("temptationsResistedToday", 0).coerceAtLeast(0) else 0,
+                    activeBreakCount = if (sameDay) obj.optInt("activeBreakCount", 0).coerceAtLeast(0) else 0
                 )
             } catch (_: Exception) {
                 null
@@ -144,6 +154,8 @@ object FlowstateWidgetStateStore {
         progress: FocusProgressState,
         stats: DailyScreenTimeStats,
         focusHistory: List<FocusTimerHistoryEntry>,
+        apps: List<AppItem> = emptyList(),
+        snoozedApps: Map<String, Long> = emptyMap(),
         nowMillis: Long = System.currentTimeMillis()
     ): FlowstateWidgetSnapshot {
         val streakSummary = computeFocusDurationStreak(
@@ -175,7 +187,10 @@ object FlowstateWidgetStateStore {
             focusScore = stats.focusScore,
             todayScreenTimeMinutes = stats.totalScreenTimeMinutes,
             savedTimeMinutes = stats.savedTimeMinutes,
-            hasClaimedDailyCheckInToday = progress.hasClaimedDailyCheckInToday(nowMillis)
+            hasClaimedDailyCheckInToday = progress.hasClaimedDailyCheckInToday(nowMillis),
+            shieldedAppsCount = apps.count { it.isBlocked },
+            temptationsResistedToday = progress.temptationsResistedToday,
+            activeBreakCount = snoozedApps.count { (_, expiresAt) -> expiresAt > nowMillis }
         )
     }
 
@@ -185,6 +200,8 @@ object FlowstateWidgetStateStore {
         progress: FocusProgressState,
         stats: DailyScreenTimeStats,
         focusHistory: List<FocusTimerHistoryEntry>,
+        apps: List<AppItem> = emptyList(),
+        snoozedApps: Map<String, Long> = emptyMap(),
         nowMillis: Long = System.currentTimeMillis()
     ) {
         try {
@@ -193,6 +210,8 @@ object FlowstateWidgetStateStore {
                 progress = progress,
                 stats = stats,
                 focusHistory = focusHistory,
+                apps = apps,
+                snoozedApps = snoozedApps,
                 nowMillis = nowMillis
             )
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

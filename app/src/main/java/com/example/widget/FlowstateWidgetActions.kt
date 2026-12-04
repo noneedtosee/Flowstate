@@ -19,6 +19,7 @@ object FlowstateWidgetNavigation {
     const val TAB_TIMER = "focus_timer"
     const val TAB_DASHBOARD = "dashboard"
     const val TAB_STATS = "stats"
+    const val TAB_SHIELD = "shield"
 
     fun openAppAction(context: Context, targetTab: String = TAB_DASHBOARD): Action {
         val intent = Intent(context.applicationContext, MainActivity::class.java).apply {
@@ -135,6 +136,8 @@ private fun persistRepoToWidgetCache(context: Context) {
         session = repo.focusSession.value,
         progress = repo.focusProgress.value,
         stats = repo.stats.value,
-        focusHistory = repo.focusHistory.value
+        focusHistory = repo.focusHistory.value,
+        apps = repo.apps.value,
+        snoozedApps = repo.snoozedApps.value
     )
 }

@@ -278,6 +278,32 @@ private fun FocusWidgetContent(
                     )
                 )
             }
+            Spacer(modifier = GlanceModifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .clickable(
+                        FlowstateWidgetNavigation.openAppAction(
+                            context,
+                            FlowstateWidgetNavigation.TAB_SHIELD
+                        )
+                    )
+            ) {
+                val shieldLabel = if (snapshot.activeBreakCount > 0) {
+                    "Shield: ${snapshot.shieldedAppsCount} apps • ${snapshot.activeBreakCount} break active"
+                } else {
+                    "Shield: ${snapshot.shieldedAppsCount} apps • ${snapshot.temptationsResistedToday} resisted"
+                }
+                Text(
+                    text = shieldLabel,
+                    style = TextStyle(
+                        color = ColorProvider(if (snapshot.activeBreakCount > 0) WidgetAmber else WidgetSilver),
+                        fontSize = 11.sp
+                    ),
+                    maxLines = 1
+                )
+            }
         }
 
         Spacer(modifier = GlanceModifier.defaultWeight())

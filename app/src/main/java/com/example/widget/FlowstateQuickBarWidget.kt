@@ -116,11 +116,13 @@ private fun QuickBarContent(
                     text = if (snapshot.isRunning) {
                         val endClock = snapshot.formatEndTime(context)
                         if (endClock.isNotBlank() && !snapshot.isPaused) "Ends $endClock" else snapshot.modeTitle
+                    } else if (snapshot.activeBreakCount > 0) {
+                        "${snapshot.activeBreakCount} break • ${snapshot.shieldedAppsCount} shielded"
                     } else {
-                        "Score ${snapshot.focusScore}% • ${snapshot.streakDays}d"
+                        "${snapshot.shieldedAppsCount} shielded • ${snapshot.temptationsResistedToday} resisted"
                     },
                     style = TextStyle(
-                        color = ColorProvider(if (snapshot.isRunning) StripIceBlue else StripSilver),
+                        color = ColorProvider(if (snapshot.isRunning) StripIceBlue else if (snapshot.activeBreakCount > 0) StripAmber else StripSilver),
                         fontSize = 11.sp
                     ),
                     maxLines = 1

@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.example.data.OpalRepository
+import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.ui.components.FullScreenAppBlockerContent
 import com.example.ui.theme.ApexFocusTheme
 
@@ -40,18 +41,23 @@ class AppBlockerActivity : ComponentActivity() {
                 }
 
                 if (decision?.shouldBlock == true) {
+                    val pkg = blockedApp?.packageName.orEmpty()
+                    val requiredSeconds = repository.getRequiredBreathingSeconds(pkg)
+                    val cooldownMillis = repository.getCooldownRemainingMillis(pkg)
                     FullScreenAppBlockerContent(
                         blockedApp = blockedApp,
                         reason = decision?.reason ?: "App is blocked by your Flowstate shield",
                         isStrictLock = decision?.isStrictLock ?: false,
                         snoozePassesRemaining = focusProgress.emergencySnoozePasses,
                         isTimeLimitExpired = isTimeLimitReblock,
+                        requiredBreathingSeconds = requiredSeconds,
+                        cooldownRemainingMillis = cooldownMillis,
+                        totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
                         onStayFocused = {
-                            repository.awardFocusPoints(15, "Stayed Focused Through App Shield", "GOAL")
+                            repository.recordTemptationResisted(appName = blockedApp?.appName)
                             exitToHomeScreen()
                         },
                         onUnlockForMinutes = { mins, unlockReason ->
-                            val pkg = blockedApp?.packageName ?: ""
                             repository.grantTemporaryBreak(
                                 packageName = pkg,
                                 minutes = mins,

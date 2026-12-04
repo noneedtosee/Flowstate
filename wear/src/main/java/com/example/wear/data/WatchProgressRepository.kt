@@ -750,7 +750,9 @@ class WatchProgressRepository private constructor(private val context: Context) 
             pointsEarnedToday = 0,
             todayFocusedSeconds = 0,
             hasClaimedDailyCheckInToday = false,
-            todayScreenTimeMinutes = 0
+            todayScreenTimeMinutes = 0,
+            temptationsResistedToday = 0,
+            activeBreakCount = 0
         )
         commitSnapshot(rolled, statusMessage = null)
     }

@@ -119,6 +119,8 @@ fun StatsTab(
     allAppDailyUsage: List<AppScreenTimeDailyEntry> = emptyList(),
     weeklyScreenTimeGoal: WeeklyScreenTimeGoal = WeeklyScreenTimeGoal(),
     dailyFocusGoalMinutes: Int = 30,
+    temptationsResistedToday: Int = 0,
+    lifetimeTemptationsResisted: Int = 0,
     sortOrder: HistoryDateSortOrder,
     permissionsStatus: SystemPermissionsStatus,
     onToggleSortOrder: () -> Unit,
@@ -558,6 +560,30 @@ fun StatsTab(
                                         value = "${averages.totalFocusUses} USES",
                                         subLabel = "${formatSummaryMinutes(averages.totalFocusActualSeconds)} / ${formatSummaryMinutes(averages.totalFocusIntendedSeconds)}",
                                         accent = AccentTeal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    StatGridTile(
+                                        label = "RESISTED TODAY",
+                                        value = "$temptationsResistedToday",
+                                        subLabel = "$lifetimeTemptationsResisted total temptations resisted",
+                                        accent = AccentTeal,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("stats_temptations_resisted_tile")
+                                    )
+                                    StatGridTile(
+                                        label = "SHIELDED APPS",
+                                        value = "${apps.count { it.isBlocked }}",
+                                        subLabel = "of ${apps.size} tracked apps",
+                                        accent = MonoPureWhite,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

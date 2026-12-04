@@ -112,6 +112,9 @@ data class WatchSnapshot(
     val weeklyBudgetMinutes: Int = 1680,
     val weeklyUsedMinutes: Int = 0,
     val weeklyPercentageUsed: Int = 0,
+    val shieldedAppsCount: Int = 0,
+    val temptationsResistedToday: Int = 0,
+    val activeBreakCount: Int = 0,
     val topApps: List<WatchTopApp> = emptyList(),
     val syncedWatchSessionIds: List<String> = emptyList(),
     val completedSessions: List<WatchFocusSessionRecord> = emptyList()
@@ -205,6 +208,9 @@ data class WatchSnapshot(
             put("weeklyBudgetMinutes", weeklyBudgetMinutes)
             put("weeklyUsedMinutes", weeklyUsedMinutes)
             put("weeklyPercentageUsed", weeklyPercentageUsed)
+            put("shieldedAppsCount", shieldedAppsCount)
+            put("temptationsResistedToday", temptationsResistedToday)
+            put("activeBreakCount", activeBreakCount)
             put("topApps", appsArr)
             put("syncedWatchSessionIds", syncedIdsArr)
             put("completedSessions", sessionsArr)
@@ -286,6 +292,9 @@ data class WatchSnapshot(
                     weeklyBudgetMinutes = obj.optInt("weeklyBudgetMinutes", 1680).coerceIn(60, 10080),
                     weeklyUsedMinutes = obj.optInt("weeklyUsedMinutes", 0).coerceAtLeast(0),
                     weeklyPercentageUsed = obj.optInt("weeklyPercentageUsed", 0).coerceAtLeast(0),
+                    shieldedAppsCount = obj.optInt("shieldedAppsCount", 0).coerceAtLeast(0),
+                    temptationsResistedToday = obj.optInt("temptationsResistedToday", 0).coerceAtLeast(0),
+                    activeBreakCount = obj.optInt("activeBreakCount", 0).coerceAtLeast(0),
                     topApps = appsList,
                     syncedWatchSessionIds = syncedIds,
                     completedSessions = sessionList

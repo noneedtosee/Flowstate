@@ -87,6 +87,8 @@ object WearablePhoneSyncManager {
                 progress = repo.focusProgress.value,
                 stats = repo.stats.value,
                 focusHistory = repo.focusHistory.value,
+                apps = repo.apps.value,
+                snoozedApps = repo.snoozedApps.value,
                 nowMillis = nowMillis
             )
             FlowstateWidgetStateStore.scheduleUpdate(appContext, debounceMs = 0L)
@@ -100,6 +102,7 @@ object WearablePhoneSyncManager {
                 dailyScreenTimeHistory = repo.dailyScreenTimeHistory.value,
                 distractingUsageHistory = repo.distractingAppUsageHistory.value,
                 apps = repo.apps.value,
+                snoozedApps = repo.snoozedApps.value,
                 syncedWatchSessionIds = repo.ingestedWatchSessionIds.value,
                 nowMillis = nowMillis
             )
@@ -117,6 +120,7 @@ object WearablePhoneSyncManager {
         dailyScreenTimeHistory: List<com.example.model.DailyDeviceScreenTimeEntry>,
         distractingUsageHistory: List<com.example.model.DistractingAppDailyUsage>,
         apps: List<AppItem>,
+        snoozedApps: Map<String, Long> = emptyMap(),
         syncedWatchSessionIds: Set<String> = emptySet(),
         nowMillis: Long = System.currentTimeMillis()
     ): String {
@@ -186,6 +190,9 @@ object WearablePhoneSyncManager {
             put("weeklyBudgetMinutes", weeklyGoal.safeBudgetMinutes)
             put("weeklyUsedMinutes", weeklyProgress.usedSeconds / 60)
             put("weeklyPercentageUsed", weeklyProgress.percentageUsed)
+            put("shieldedAppsCount", apps.count { it.isBlocked })
+            put("temptationsResistedToday", progress.temptationsResistedToday)
+            put("activeBreakCount", snoozedApps.count { (_, expiresAt) -> expiresAt > nowMillis })
             put("topApps", topAppsArray)
             put(
                 "syncedWatchSessionIds",

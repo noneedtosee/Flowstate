@@ -77,7 +77,7 @@ class StatsTileService : Material3TileService(
                                         },
                                         content = {
                                             text(
-                                                "${snapshot.careerPoints} PTS • +${snapshot.pointsEarnedToday} today".layoutString,
+                                                "${snapshot.careerPoints} PTS • ${snapshot.temptationsResistedToday} resisted".layoutString,
                                                 typography = Typography.BODY_SMALL,
                                                 color = colorScheme.primary,
                                                 maxLines = 1
@@ -98,7 +98,7 @@ class StatsTileService : Material3TileService(
                                         },
                                         content = {
                                             text(
-                                                "Saved ${snapshot.formattedSavedTime} • Tap to sync".layoutString,
+                                                "${snapshot.shieldedAppsCount} shielded • Saved ${snapshot.formattedSavedTime}".layoutString,
                                                 typography = Typography.BODY_SMALL,
                                                 color = colorScheme.onSurfaceVariant,
                                                 maxLines = 1

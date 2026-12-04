@@ -54,7 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.SessionMode
+import com.example.widget.FlowstateWidgetNavigation
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
@@ -94,6 +96,7 @@ fun MainScreen(
             "focus_timer" -> currentTab = ApexNavDestination.FOCUS_TIMER
             "stats" -> currentTab = ApexNavDestination.STATS
             "dashboard" -> currentTab = ApexNavDestination.DASHBOARD
+            FlowstateWidgetNavigation.TAB_SHIELD -> currentTab = ApexNavDestination.SHIELD
         }
         if (requestedWidgetTab != null) {
             onConsumeWidgetTab()
@@ -118,6 +121,10 @@ fun MainScreen(
     val unlockReasonLogs by viewModel.unlockReasonLogs.collectAsState()
     val isTimeLimitReblock by viewModel.isTimeLimitReblock.collectAsState()
     val isPowerSaveMode by viewModel.isPowerSaveMode.collectAsState()
+    val snoozedApps by viewModel.snoozedApps.collectAsState()
+    val appUnlockCooldowns by viewModel.appUnlockCooldowns.collectAsState()
+    val appDailyUnlockCounts by viewModel.appDailyUnlockCounts.collectAsState()
+    val activeShieldPreset by viewModel.activeShieldPreset.collectAsState()
     val watchBridgeState by LocalWatchSyncServer.state.collectAsState()
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
@@ -448,6 +455,8 @@ fun MainScreen(
                                         allAppDailyUsage = allAppDailyUsage,
                                         weeklyScreenTimeGoal = weeklyScreenTimeGoal,
                                         dailyFocusGoalMinutes = focusProgress.dailyFocusGoalMinutes,
+                                        temptationsResistedToday = focusProgress.temptationsResistedToday,
+                                        lifetimeTemptationsResisted = focusProgress.lifetimeTemptationsResisted,
                                         sortOrder = historySortOrder,
                                         permissionsStatus = permissionsStatus,
                                         onToggleSortOrder = { viewModel.toggleHistorySortOrder() },
@@ -483,7 +492,14 @@ fun MainScreen(
                                         onRefreshUsage = {
                                             viewModel.refreshPermissions()
                                             viewModel.refreshUsageStats(force = true)
-                                        }
+                                        },
+                                        activeShieldPreset = activeShieldPreset,
+                                        snoozedApps = snoozedApps,
+                                        appUnlockCooldowns = appUnlockCooldowns,
+                                        appDailyUnlockCounts = appDailyUnlockCounts,
+                                        onApplyShieldPreset = { viewModel.applyShieldPreset(it) },
+                                        onSetAppDailyLimit = { pkg, mins -> viewModel.setAppDailyLimit(pkg, mins) },
+                                        onRelockAppNow = { viewModel.relockAppNow(it) }
                                     )
                                 }
                             }
@@ -534,18 +550,23 @@ fun MainScreen(
 
     // Full-Screen App Blocker Dialog
     if (activeBlockDecision?.shouldBlock == true) {
+        val pkg = simulatedForegroundApp?.packageName.orEmpty()
+        val nowMs = System.currentTimeMillis()
+        val cooldownMillis = ((appUnlockCooldowns[pkg] ?: 0L) - nowMs).coerceAtLeast(0L)
         OpalBreathingShieldDialog(
             blockedApp = simulatedForegroundApp,
             reason = activeBlockDecision?.reason ?: "Focus curfew in effect",
             isStrictLock = activeBlockDecision?.isStrictLock ?: false,
             snoozePassesRemaining = focusProgress.emergencySnoozePasses,
             isTimeLimitExpired = isTimeLimitReblock,
+            requiredBreathingSeconds = viewModel.getRequiredBreathingSeconds(pkg),
+            cooldownRemainingMillis = cooldownMillis,
+            totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
             onStayFocused = {
-                viewModel.addFocusPoints(15, "Stayed Focused Through Curfew Shield")
+                viewModel.recordTemptationResisted(simulatedForegroundApp?.appName)
                 viewModel.dismissSimulation()
             },
             onTakeBreak = { mins, unlockReason ->
-                val pkg = simulatedForegroundApp?.packageName ?: ""
                 viewModel.grantTemporaryBreak(pkg, mins, unlockReason, fromInAppSimulation = true)
             }
         )

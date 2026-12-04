@@ -38,6 +38,8 @@ import com.example.model.Routine
 import com.example.model.RoutineCategory
 import com.example.model.RoutineDifficulty
 import com.example.model.SessionMode
+import com.example.model.ShieldPolicyRules
+import com.example.model.ShieldPreset
 import com.example.model.WeeklyBudgetAlertThreshold
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.computeFocusDurationStreak
@@ -145,6 +147,15 @@ class OpalRepository private constructor(private val context: Context) {
     private val _snoozedApps = MutableStateFlow<Map<String, Long>>(emptyMap())
     val snoozedApps: StateFlow<Map<String, Long>> = _snoozedApps.asStateFlow()
 
+    private val _appUnlockCooldowns = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val appUnlockCooldowns: StateFlow<Map<String, Long>> = _appUnlockCooldowns.asStateFlow()
+
+    private val _appDailyUnlockCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val appDailyUnlockCounts: StateFlow<Map<String, Int>> = _appDailyUnlockCounts.asStateFlow()
+
+    private val _activeShieldPreset = MutableStateFlow(ShieldPreset.CUSTOM)
+    val activeShieldPreset: StateFlow<ShieldPreset> = _activeShieldPreset.asStateFlow()
+
     private val _isTimeLimitReblock = MutableStateFlow(false)
     val isTimeLimitReblock: StateFlow<Boolean> = _isTimeLimitReblock.asStateFlow()
 
@@ -185,8 +196,12 @@ class OpalRepository private constructor(private val context: Context) {
     val unlockReasonLogs: StateFlow<List<AppUnlockReasonLog>> = _unlockReasonLogs.asStateFlow()
 
     private val lastAppOpenEventMillis = mutableMapOf<String, Long>()
+    private val lastShieldTriggerEventMillis = mutableMapOf<String, Long>()
     private val unlockExpiryJobs = mutableMapOf<String, Job>()
     private val knownBlockedApps = mutableMapOf<String, AppItem>()
+    private val customBlockedBaseline = mutableMapOf<String, Boolean>()
+    private val customLimitBaseline = mutableMapOf<String, Int>()
+    private val daily80LimitAlertedKeys = mutableSetOf<String>()
     private var hasUserCustomizedRoutines = false
 
     private val _isScreenInteractive = MutableStateFlow(queryDeviceInteractive())
@@ -396,6 +411,7 @@ class OpalRepository private constructor(private val context: Context) {
         syncDefaultRoutinePackagesWithInstalled(installedAppsList)
         recalculateDailyStats(installedAppsList)
         refreshMultiDayDistractingUsage(installedAppsList)
+        evaluateAppDailyLimit80PercentAlerts(installedAppsList)
     }
 
     private fun isCoreSystemPackage(pkg: String): Boolean {
@@ -586,6 +602,7 @@ class OpalRepository private constructor(private val context: Context) {
                 mergeSystemMultiDayEntries(systemEntries)
                 mergeAllAppDailyUsageEntries(allAppEntries)
                 mergeDailyScreenTimeEntries(dailyTotals, scanned.sumOf { it.usageMinutesToday })
+                evaluateAppDailyLimit80PercentAlerts(scanned)
                 WearablePhoneSyncManager.scheduleSync(context)
             } finally {
                 isUsageScanInFlight.set(false)
@@ -699,16 +716,156 @@ class OpalRepository private constructor(private val context: Context) {
         }
         _apps.value = updated
         appsByPackage = updated.associateBy { it.packageName }
+        markManualCustomOverrides()
         saveAppShieldOverridesToPrefs()
+        recalculateDailyStats(updated)
         refreshMultiDayDistractingUsage(updated)
+        evaluateAppDailyLimit80PercentAlerts(updated)
     }
 
     fun setAppDailyLimit(packageName: String, limitMinutes: Int) {
-        userConfiguredLimits[packageName] = limitMinutes
-        _apps.value = _apps.value.map {
-            if (it.packageName == packageName) it.copy(dailyLimitMinutes = limitMinutes) else it
+        val clamped = limitMinutes.coerceIn(0, 480)
+        userConfiguredLimits[packageName] = clamped
+        val updated = _apps.value.map {
+            if (it.packageName == packageName) it.copy(dailyLimitMinutes = clamped) else it
         }
+        _apps.value = updated
+        appsByPackage = updated.associateBy { it.packageName }
+        markManualCustomOverrides()
         saveAppShieldOverridesToPrefs()
+        evaluateAppDailyLimit80PercentAlerts(updated)
+        WearablePhoneSyncManager.scheduleSync(context)
+    }
+
+    fun applyShieldPreset(preset: ShieldPreset) {
+        val prevPreset = _activeShieldPreset.value
+        if (prevPreset == ShieldPreset.CUSTOM && preset != ShieldPreset.CUSTOM) {
+            customBlockedBaseline.clear()
+            customBlockedBaseline.putAll(userBlockedOverrides)
+            customLimitBaseline.clear()
+            customLimitBaseline.putAll(userConfiguredLimits)
+        }
+
+        if (preset == ShieldPreset.CUSTOM) {
+            userBlockedOverrides.clear()
+            userBlockedOverrides.putAll(customBlockedBaseline)
+            userConfiguredLimits.clear()
+            userConfiguredLimits.putAll(customLimitBaseline)
+
+            val restoredApps = _apps.value.map { app ->
+                val defaultBlocked = app.isDistracting
+                val defaultLimit = if (app.isDistracting) 30 else 60
+                app.copy(
+                    isBlocked = userBlockedOverrides[app.packageName] ?: defaultBlocked,
+                    dailyLimitMinutes = userConfiguredLimits[app.packageName] ?: defaultLimit
+                )
+            }
+            _activeShieldPreset.value = ShieldPreset.CUSTOM
+            _apps.value = restoredApps
+            appsByPackage = restoredApps.associateBy { it.packageName }
+            _focusProgress.value = _focusProgress.value.copy(activeShieldPresetId = ShieldPreset.CUSTOM.id)
+            saveAppShieldOverridesToPrefs()
+            saveFocusProgressToPrefs(_focusProgress.value)
+            recalculateDailyStats(restoredApps)
+            evaluateAppDailyLimit80PercentAlerts(restoredApps)
+            WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
+            return
+        }
+
+        val updatedApps = _apps.value.map { app ->
+            val shouldBlock = app.category in preset.blockedCategories ||
+                (customBlockedBaseline[app.packageName] == true)
+            val newLimit = if (app.category in preset.blockedCategories) {
+                preset.distractingLimitMinutes
+            } else {
+                customLimitBaseline[app.packageName] ?: app.dailyLimitMinutes
+            }
+            userBlockedOverrides[app.packageName] = shouldBlock
+            userConfiguredLimits[app.packageName] = newLimit
+            app.copy(isBlocked = shouldBlock, dailyLimitMinutes = newLimit)
+        }
+        _activeShieldPreset.value = preset
+        _apps.value = updatedApps
+        appsByPackage = updatedApps.associateBy { it.packageName }
+        _focusProgress.value = _focusProgress.value.copy(activeShieldPresetId = preset.id)
+        saveAppShieldOverridesToPrefs()
+        saveFocusProgressToPrefs(_focusProgress.value)
+        recalculateDailyStats(updatedApps)
+        evaluateAppDailyLimit80PercentAlerts(updatedApps)
+        WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
+    }
+
+    private fun markManualCustomOverrides() {
+        if (_activeShieldPreset.value != ShieldPreset.CUSTOM) {
+            _activeShieldPreset.value = ShieldPreset.CUSTOM
+            _focusProgress.value = _focusProgress.value.copy(activeShieldPresetId = ShieldPreset.CUSTOM.id)
+            saveFocusProgressToPrefs(_focusProgress.value)
+        }
+        customBlockedBaseline.clear()
+        customBlockedBaseline.putAll(userBlockedOverrides)
+        customLimitBaseline.clear()
+        customLimitBaseline.putAll(userConfiguredLimits)
+    }
+
+    fun evaluateAppDailyLimit80PercentAlerts(
+        appList: List<AppItem> = _apps.value,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<String> {
+        val todayKey = currentLocalDateKey(nowMillis)
+        val approachingApps = appList.filter { app ->
+            (app.isBlocked || app.isDistracting) &&
+                app.dailyLimitMinutes > 0 &&
+                !app.isLimitExceeded &&
+                app.limitProgress >= ShieldPolicyRules.DAILY_LIMIT_WARNING_RATIO
+        }
+        if (approachingApps.isEmpty()) return emptyList()
+
+        val hasNotifPerm = OreoCompat.checkAllPermissions(context).hasNotificationPermission
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val triggeredPackages = mutableListOf<String>()
+
+        for (app in approachingApps) {
+            val key = "${todayKey}|${app.packageName}"
+            if (key in daily80LimitAlertedKeys) continue
+            daily80LimitAlertedKeys.add(key)
+            triggeredPackages.add(app.packageName)
+
+            if (hasNotifPerm && notificationManager != null) {
+                val minsLeft = (app.dailyLimitMinutes - app.usageMinutesToday).coerceAtLeast(1)
+                val openShieldIntent = Intent(context, com.example.MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(
+                        com.example.widget.FlowstateWidgetNavigation.EXTRA_WIDGET_TAB,
+                        com.example.widget.FlowstateWidgetNavigation.TAB_SHIELD
+                    )
+                }
+                val contentIntent = android.app.PendingIntent.getActivity(
+                    context,
+                    4200 + (app.packageName.hashCode() and 0xFF),
+                    openShieldIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val notification = NotificationCompat.Builder(context, OreoCompat.CHANNEL_ALERTS)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("80% Daily Limit • ${app.appName}")
+                    .setContentText(
+                        "${app.usageMinutesToday} of ${app.dailyLimitMinutes}m used today (${minsLeft}m left before App Shield locks)."
+                    )
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setContentIntent(contentIntent)
+                    .setAutoCancel(true)
+                    .build()
+                try {
+                    notificationManager.notify(4200 + (app.packageName.hashCode() and 0xFF), notification)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (triggeredPackages.isNotEmpty()) {
+            saveAppShieldOverridesToPrefs()
+        }
+        return triggeredPackages
     }
 
     private fun loadAppShieldOverridesFromPrefs() {
@@ -728,6 +885,34 @@ class OpalRepository private constructor(private val context: Context) {
                     userConfiguredLimits[pkg] = obj.optInt(pkg, 30)
                 }
             }
+            val baseBlockedJson = prefs.getString("custom_blocked_baseline_json", null)
+            if (baseBlockedJson != null) {
+                val obj = JSONObject(baseBlockedJson)
+                obj.keys().forEach { pkg ->
+                    customBlockedBaseline[pkg] = obj.optBoolean(pkg, false)
+                }
+            }
+            val baseLimitsJson = prefs.getString("custom_limit_baseline_json", null)
+            if (baseLimitsJson != null) {
+                val obj = JSONObject(baseLimitsJson)
+                obj.keys().forEach { pkg ->
+                    customLimitBaseline[pkg] = obj.optInt(pkg, 30)
+                }
+            }
+            val presetId = prefs.getString("active_shield_preset_id", ShieldPreset.CUSTOM.id)
+            _activeShieldPreset.value = ShieldPreset.fromId(presetId)
+
+            val alertsRaw = prefs.getString("daily_80_alerts_json", null)
+            val todayPrefix = "${currentLocalDateKey()}|"
+            if (alertsRaw != null) {
+                val arr = JSONArray(alertsRaw)
+                for (i in 0 until arr.length()) {
+                    val key = arr.optString(i, "")
+                    if (key.startsWith(todayPrefix)) {
+                        daily80LimitAlertedKeys.add(key)
+                    }
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -740,10 +925,24 @@ class OpalRepository private constructor(private val context: Context) {
             val limitsObj = JSONObject().apply {
                 userConfiguredLimits.forEach { (pkg, mins) -> put(pkg, mins) }
             }
+            val baseBlockedObj = JSONObject().apply {
+                customBlockedBaseline.forEach { (pkg, blocked) -> put(pkg, blocked) }
+            }
+            val baseLimitsObj = JSONObject().apply {
+                customLimitBaseline.forEach { (pkg, mins) -> put(pkg, mins) }
+            }
+            val todayPrefix = "${currentLocalDateKey()}|"
+            val alertsArr = JSONArray().apply {
+                daily80LimitAlertedKeys.filter { it.startsWith(todayPrefix) }.forEach { put(it) }
+            }
             context.getSharedPreferences("apex_app_shield_prefs", Context.MODE_PRIVATE)
                 .edit()
                 .putString("blocked_overrides_json", blockedObj.toString())
                 .putString("limit_overrides_json", limitsObj.toString())
+                .putString("custom_blocked_baseline_json", baseBlockedObj.toString())
+                .putString("custom_limit_baseline_json", baseLimitsObj.toString())
+                .putString("active_shield_preset_id", _activeShieldPreset.value.id)
+                .putString("daily_80_alerts_json", alertsArr.toString())
                 .apply()
         } catch (_: Exception) {
         }
@@ -1900,6 +2099,7 @@ class OpalRepository private constructor(private val context: Context) {
         }
         val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
         if (decision.shouldBlock) {
+            recordShieldTriggered(app.packageName)
             _isTimeLimitReblock.value = false
             _simulatedForegroundApp.value = app
             _activeBlockDecision.value = decision
@@ -1920,6 +2120,9 @@ class OpalRepository private constructor(private val context: Context) {
         _simulatedForegroundApp.value = app
         val isSnoozed = isAppSnoozed(app.packageName)
         val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        if (decision.shouldBlock) {
+            recordShieldTriggered(app.packageName)
+        }
         _activeBlockDecision.value = decision
     }
 
@@ -1927,6 +2130,63 @@ class OpalRepository private constructor(private val context: Context) {
         _isTimeLimitReblock.value = false
         _simulatedForegroundApp.value = null
         _activeBlockDecision.value = null
+    }
+
+    fun getRequiredBreathingSeconds(packageName: String): Int {
+        val unlocksToday = _appDailyUnlockCounts.value[packageName] ?: 0
+        return ShieldPolicyRules.requiredBreathingSecondsForApp(unlocksToday)
+    }
+
+    fun getCooldownRemainingMillis(
+        packageName: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val cooldownUntil = _appUnlockCooldowns.value[packageName] ?: return 0L
+        val remaining = (cooldownUntil - nowMillis).coerceAtLeast(0L)
+        if (remaining == 0L) {
+            val map = _appUnlockCooldowns.value.toMutableMap()
+            if (map.remove(packageName) != null) {
+                _appUnlockCooldowns.value = map
+            }
+        }
+        return remaining
+    }
+
+    fun recordShieldTriggered(
+        packageName: String? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        ensureDailyRollover(nowMillis)
+        val key = packageName ?: "__global__"
+        val prev = lastShieldTriggerEventMillis[key] ?: 0L
+        if ((nowMillis - prev) in 0L..2_500L) return
+        lastShieldTriggerEventMillis[key] = nowMillis
+
+        val updated = _focusProgress.value.copy(
+            shieldsTriggeredToday = _focusProgress.value.shieldsTriggeredToday + 1
+        )
+        _focusProgress.value = updated
+        saveFocusProgressToPrefs(updated, nowMillis)
+    }
+
+    fun recordTemptationResisted(
+        appName: String? = null,
+        bonusPoints: Int = ShieldPolicyRules.TEMPTATION_RESIST_BONUS_POINTS,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        ensureDailyRollover(nowMillis)
+        val cur = _focusProgress.value
+        val updatedCounts = cur.copy(
+            temptationsResistedToday = cur.temptationsResistedToday + 1,
+            lifetimeTemptationsResisted = cur.lifetimeTemptationsResisted + 1
+        )
+        _focusProgress.value = updatedCounts
+        val label = if (!appName.isNullOrBlank()) {
+            "Resisted $appName via App Shield"
+        } else {
+            "Stayed Focused Through App Shield"
+        }
+        awardFocusPoints(bonusPoints, label, "SHIELD", nowMillis)
     }
 
     fun grantTemporaryBreak(
@@ -1952,12 +2212,22 @@ class OpalRepository private constructor(private val context: Context) {
         reason: String = "Quick Check",
         loggedMinutes: Int = ((durationMillis / 60_000L).toInt()).coerceAtLeast(1),
         fromInAppSimulation: Boolean = false
-    ) {
+    ): Boolean {
         if (packageName.isBlank()) {
             dismissSimulation()
-            return
+            return false
         }
-        ensureDailyRollover()
+        val now = System.currentTimeMillis()
+        ensureDailyRollover(now)
+
+        val curPasses = _focusProgress.value.emergencySnoozePasses
+        if (curPasses <= 0) {
+            return false
+        }
+        if (getCooldownRemainingMillis(packageName, now) > 0L) {
+            return false
+        }
+
         val cleanReason = reason.trim().ifEmpty { "Quick Check" }
         recordUnlockReasonLog(
             packageName = packageName,
@@ -1966,19 +2236,21 @@ class OpalRepository private constructor(private val context: Context) {
         )
 
         val safeDuration = durationMillis.coerceAtLeast(1L)
-        val expireTime = System.currentTimeMillis() + safeDuration
+        val expireTime = now + safeDuration
         val map = _snoozedApps.value.toMutableMap()
         map[packageName] = expireTime
         _snoozedApps.value = map
 
-        val curPasses = _focusProgress.value.emergencySnoozePasses
+        val unlockCounts = _appDailyUnlockCounts.value.toMutableMap()
+        unlockCounts[packageName] = (unlockCounts[packageName] ?: 0) + 1
+        _appDailyUnlockCounts.value = unlockCounts
+
         val nextPasses = (curPasses - 1).coerceAtLeast(0)
-        if (curPasses > 0) {
-            _focusProgress.value = _focusProgress.value.copy(
-                emergencySnoozePasses = nextPasses
-            )
-            saveFocusProgressToPrefs(_focusProgress.value)
-        }
+        val updatedProgress = _focusProgress.value.copy(
+            emergencySnoozePasses = nextPasses
+        )
+        _focusProgress.value = updatedProgress
+        saveFocusProgressToPrefs(updatedProgress, now)
         _focusSession.value = _focusSession.value.copy(
             emergencySnoozePassesRemaining = nextPasses
         )
@@ -1997,6 +2269,25 @@ class OpalRepository private constructor(private val context: Context) {
             delay(safeDuration)
             handleUnlockExpired(packageName, fromInAppSimulation)
         }
+        WearablePhoneSyncManager.scheduleSync(context)
+        return true
+    }
+
+    fun relockAppNow(
+        packageName: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        unlockExpiryJobs.remove(packageName)?.cancel()
+        val updatedMap = _snoozedApps.value.toMutableMap()
+        val removed = updatedMap.remove(packageName) != null
+        _snoozedApps.value = updatedMap
+
+        if (removed && (_appDailyUnlockCounts.value[packageName] ?: 0) > 0) {
+            val cooldowns = _appUnlockCooldowns.value.toMutableMap()
+            cooldowns[packageName] = nowMillis + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+            _appUnlockCooldowns.value = cooldowns
+        }
+        WearablePhoneSyncManager.scheduleSync(context)
     }
 
     private fun recordUnlockReasonLog(
@@ -2080,10 +2371,16 @@ class OpalRepository private constructor(private val context: Context) {
     }
 
     private fun handleUnlockExpired(packageName: String, fromInAppSimulation: Boolean) {
+        val now = System.currentTimeMillis()
         unlockExpiryJobs.remove(packageName)
         val updatedMap = _snoozedApps.value.toMutableMap()
         updatedMap.remove(packageName)
         _snoozedApps.value = updatedMap
+
+        val cooldowns = _appUnlockCooldowns.value.toMutableMap()
+        cooldowns[packageName] = now + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+        _appUnlockCooldowns.value = cooldowns
+        WearablePhoneSyncManager.scheduleSync(context)
 
         val targetApp = _apps.value.firstOrNull { it.packageName == packageName }
             ?: knownBlockedApps[packageName]
@@ -2106,6 +2403,7 @@ class OpalRepository private constructor(private val context: Context) {
         )
 
         if (fromInAppSimulation || isUserInTargetApp || externalForegroundPkg == null) {
+            recordShieldTriggered(packageName, now)
             _isTimeLimitReblock.value = true
             _simulatedForegroundApp.value = targetApp
             _activeBlockDecision.value = reblockDecision
@@ -2117,12 +2415,16 @@ class OpalRepository private constructor(private val context: Context) {
 
     fun isAppSnoozed(packageName: String): Boolean {
         val expiry = _snoozedApps.value[packageName] ?: return false
-        if (System.currentTimeMillis() < expiry) {
+        val now = System.currentTimeMillis()
+        if (now < expiry) {
             return true
         }
         val map = _snoozedApps.value.toMutableMap()
         if (map.remove(packageName) != null) {
             _snoozedApps.value = map
+            val cooldowns = _appUnlockCooldowns.value.toMutableMap()
+            cooldowns[packageName] = now + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+            _appUnlockCooldowns.value = cooldowns
         }
         return false
     }
@@ -2199,13 +2501,20 @@ class OpalRepository private constructor(private val context: Context) {
             pointsEarnedToday = 0,
             emergencySnoozePasses = DEFAULT_DAILY_BREAK_PASSES,
             lastCheckInTimestamp = updatedCheckIn,
-            dailyResetDateKey = todayKey
+            dailyResetDateKey = todayKey,
+            temptationsResistedToday = 0,
+            shieldsTriggeredToday = 0
         )
         _focusProgress.value = updated
+        _appDailyUnlockCounts.value = emptyMap()
+        _appUnlockCooldowns.value = emptyMap()
+        lastShieldTriggerEventMillis.clear()
+        daily80LimitAlertedKeys.removeAll { !it.startsWith("$todayKey|") }
         _focusSession.value = _focusSession.value.copy(
             emergencySnoozePassesRemaining = DEFAULT_DAILY_BREAK_PASSES
         )
         saveFocusProgressToPrefs(updated, nowMillis)
+        saveAppShieldOverridesToPrefs()
         syncStreakFromFocusHistory(nowMillis)
         return true
     }
@@ -2289,6 +2598,12 @@ class OpalRepository private constructor(private val context: Context) {
             } else {
                 DEFAULT_DAILY_BREAK_PASSES
             }
+            val resistedToday = if (isSameDay) prefs.getInt("temptationsResistedToday", 0).coerceAtLeast(0) else 0
+            val lifetimeResisted = prefs.getInt("lifetimeTemptationsResisted", 0).coerceAtLeast(resistedToday)
+            val shieldsToday = if (isSameDay) prefs.getInt("shieldsTriggeredToday", 0).coerceAtLeast(0) else 0
+            val presetId = prefs.getString("activeShieldPresetId", _activeShieldPreset.value.id)
+                ?: _activeShieldPreset.value.id
+            _activeShieldPreset.value = ShieldPreset.fromId(presetId)
             val intensityName = prefs.getString("currentIntensity", FocusIntensity.STANDARD.name)
             val intensity = FocusIntensity.values().firstOrNull { it.name == intensityName }
                 ?: FocusIntensity.STANDARD
@@ -2331,7 +2646,11 @@ class OpalRepository private constructor(private val context: Context) {
                 recentPointEvents = parsedEvents,
                 lastCheckInTimestamp = lastCheckIn,
                 emergencySnoozePasses = snoozePasses,
-                dailyResetDateKey = todayKey
+                dailyResetDateKey = todayKey,
+                temptationsResistedToday = resistedToday,
+                lifetimeTemptationsResisted = lifetimeResisted,
+                shieldsTriggeredToday = shieldsToday,
+                activeShieldPresetId = _activeShieldPreset.value.id
             )
             _focusProgress.value = loadedState
             _focusSession.value = _focusSession.value.copy(
@@ -2373,6 +2692,10 @@ class OpalRepository private constructor(private val context: Context) {
                 .putInt("consecutiveDayStreak", state.consecutiveDayStreak)
                 .putLong("lastCheckInTimestamp", state.lastCheckInTimestamp)
                 .putInt("emergencySnoozePasses", state.emergencySnoozePasses)
+                .putInt("temptationsResistedToday", state.temptationsResistedToday)
+                .putInt("lifetimeTemptationsResisted", state.lifetimeTemptationsResisted)
+                .putInt("shieldsTriggeredToday", state.shieldsTriggeredToday)
+                .putString("activeShieldPresetId", state.activeShieldPresetId)
                 .putString("currentIntensity", state.currentIntensity.name)
                 .putString("recentPointEvents", eventsArr.toString())
                 .apply()

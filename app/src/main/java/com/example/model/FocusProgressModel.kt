@@ -43,7 +43,7 @@ val defaultMilestones = listOf(
 
 val defaultFocusEvents: List<FocusPointEvent> = emptyList()
 
-const val DEFAULT_DAILY_BREAK_PASSES = 3
+const val DEFAULT_DAILY_BREAK_PASSES = 6
 
 fun currentLocalDateKey(nowMillis: Long = System.currentTimeMillis()): String {
     val zone = java.time.ZoneId.systemDefault()
@@ -61,7 +61,11 @@ data class FocusProgressState(
     val recentPointEvents: List<FocusPointEvent> = defaultFocusEvents,
     val lastCheckInTimestamp: Long = 0L,
     val emergencySnoozePasses: Int = DEFAULT_DAILY_BREAK_PASSES,
-    val dailyResetDateKey: String = currentLocalDateKey()
+    val dailyResetDateKey: String = currentLocalDateKey(),
+    val temptationsResistedToday: Int = 0,
+    val lifetimeTemptationsResisted: Int = 0,
+    val shieldsTriggeredToday: Int = 0,
+    val activeShieldPresetId: String = ShieldPreset.CUSTOM.id
 ) {
     val currentTier: FocusTier
         get() = when {

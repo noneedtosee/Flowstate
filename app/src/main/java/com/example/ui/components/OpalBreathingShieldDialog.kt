@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -46,8 +47,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,9 +68,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.AppItem
+import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.PREDEFINED_UNLOCK_REASONS
+import com.example.model.ShieldPolicyRules
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
+import com.example.ui.theme.AccentCoral
+import com.example.ui.theme.AccentCoralSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
@@ -81,6 +88,7 @@ import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.PrecisionMono
+import kotlinx.coroutines.delay
 
 @Composable
 fun OpalBreathingShieldDialog(
@@ -89,6 +97,9 @@ fun OpalBreathingShieldDialog(
     isStrictLock: Boolean,
     snoozePassesRemaining: Int,
     isTimeLimitExpired: Boolean = false,
+    requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
+    cooldownRemainingMillis: Long = 0L,
+    totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
     onStayFocused: () -> Unit,
     onTakeBreak: (Int, String) -> Unit,
     modifier: Modifier = Modifier
@@ -106,6 +117,9 @@ fun OpalBreathingShieldDialog(
             isStrictLock = isStrictLock,
             snoozePassesRemaining = snoozePassesRemaining,
             isTimeLimitExpired = isTimeLimitExpired,
+            requiredBreathingSeconds = requiredBreathingSeconds,
+            cooldownRemainingMillis = cooldownRemainingMillis,
+            totalDailyPasses = totalDailyPasses,
             onStayFocused = onStayFocused,
             onUnlockForMinutes = onTakeBreak,
             modifier = modifier.testTag("opal_breathing_shield_dialog")
@@ -121,6 +135,9 @@ fun FullScreenAppBlockerContent(
     isStrictLock: Boolean,
     snoozePassesRemaining: Int,
     isTimeLimitExpired: Boolean = false,
+    requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
+    cooldownRemainingMillis: Long = 0L,
+    totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
     onStayFocused: () -> Unit,
     onUnlockForMinutes: (Int, String) -> Unit,
     modifier: Modifier = Modifier
@@ -136,6 +153,30 @@ fun FullScreenAppBlockerContent(
         mutableStateOf("")
     }
 
+    val safeRequiredSeconds = if (isStrictLock) 0 else requiredBreathingSeconds.coerceAtLeast(0)
+    var breathingSecondsLeft by remember(blockedApp?.packageName, isTimeLimitExpired, safeRequiredSeconds) {
+        mutableIntStateOf(safeRequiredSeconds)
+    }
+    var liveCooldownMillis by remember(blockedApp?.packageName, isTimeLimitExpired, cooldownRemainingMillis) {
+        mutableLongStateOf(cooldownRemainingMillis.coerceAtLeast(0L))
+    }
+
+    LaunchedEffect(blockedApp?.packageName, isTimeLimitExpired, safeRequiredSeconds) {
+        breathingSecondsLeft = safeRequiredSeconds
+        while (breathingSecondsLeft > 0) {
+            delay(1000L)
+            breathingSecondsLeft = (breathingSecondsLeft - 1).coerceAtLeast(0)
+        }
+    }
+
+    LaunchedEffect(blockedApp?.packageName, isTimeLimitExpired, cooldownRemainingMillis) {
+        liveCooldownMillis = cooldownRemainingMillis.coerceAtLeast(0L)
+        while (liveCooldownMillis > 0L) {
+            delay(1000L)
+            liveCooldownMillis = (liveCooldownMillis - 1000L).coerceAtLeast(0L)
+        }
+    }
+
     val effectiveReason = remember(selectedPredefinedReason, customReasonText) {
         when (selectedPredefinedReason) {
             null -> ""
@@ -144,7 +185,11 @@ fun FullScreenAppBlockerContent(
         }
     }
     val hasValidReason = selectedPredefinedReason != null
-    val canUnlockTemporarily = !isStrictLock && hasValidReason
+    val hasRemainingPass = snoozePassesRemaining > 0
+    val isBreathingComplete = breathingSecondsLeft <= 0
+    val isCooldownActive = liveCooldownMillis > 0L
+    val canInputOptions = !isStrictLock && hasRemainingPass
+    val canUnlockTemporarily = canInputOptions && hasValidReason && isBreathingComplete && !isCooldownActive
     val appDisplayName = blockedApp?.appName ?: "Blocked App"
 
     Surface(
@@ -170,11 +215,19 @@ fun FullScreenAppBlockerContent(
             ) {
                 // Status Pill
                 Surface(
-                    color = if (isTimeLimitExpired) AccentAmberSoft else AccentTealSoft,
+                    color = when {
+                        !hasRemainingPass && !isStrictLock -> AccentCoralSoft
+                        isTimeLimitExpired || isCooldownActive -> AccentAmberSoft
+                        else -> AccentTealSoft
+                    },
                     shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(
                         0.8.dp,
-                        if (isTimeLimitExpired) AccentAmber.copy(alpha = 0.65f) else AccentTeal.copy(alpha = 0.6f)
+                        when {
+                            !hasRemainingPass && !isStrictLock -> AccentCoral.copy(alpha = 0.65f)
+                            isTimeLimitExpired || isCooldownActive -> AccentAmber.copy(alpha = 0.65f)
+                            else -> AccentTeal.copy(alpha = 0.6f)
+                        }
                     )
                 ) {
                     Row(
@@ -182,19 +235,28 @@ fun FullScreenAppBlockerContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (isTimeLimitExpired) Icons.Default.Timer else Icons.Default.Shield,
+                            imageVector = if (isTimeLimitExpired || isCooldownActive) Icons.Default.Timer else Icons.Default.Shield,
                             contentDescription = "App Blocker Status",
-                            tint = if (isTimeLimitExpired) AccentAmber else AccentTeal,
+                            tint = when {
+                                !hasRemainingPass && !isStrictLock -> AccentCoral
+                                isTimeLimitExpired || isCooldownActive -> AccentAmber
+                                else -> AccentTeal
+                            },
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isTimeLimitExpired) {
-                                "TIME LIMIT EXPIRED // RE-BLOCKED"
-                            } else {
-                                "FLOWSTATE SHIELD // APP BLOCKED"
+                            text = when {
+                                !hasRemainingPass && !isStrictLock -> "DAILY BREAK PASSES EXHAUSTED"
+                                isCooldownActive -> "REPEAT COOLDOWN // ${ShieldPolicyRules.formatRemainingClock(liveCooldownMillis)}"
+                                isTimeLimitExpired -> "TIME LIMIT EXPIRED // RE-BLOCKED"
+                                else -> "FLOWSTATE SHIELD // APP BLOCKED"
                             },
-                            color = if (isTimeLimitExpired) AccentAmber else AccentTeal,
+                            color = when {
+                                !hasRemainingPass && !isStrictLock -> AccentCoral
+                                isTimeLimitExpired || isCooldownActive -> AccentAmber
+                                else -> AccentTeal
+                            },
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono,
@@ -203,7 +265,7 @@ fun FullScreenAppBlockerContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = appDisplayName,
@@ -226,12 +288,53 @@ fun FullScreenAppBlockerContent(
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Subtle Teal-Halo Breathing Ring (isolated from parent recomposition)
-                BreathingShieldOrb()
+                // Guided Breathing Ring with Real Enforced Countdown
+                BreathingShieldOrb(
+                    secondsRemaining = breathingSecondsLeft,
+                    totalSeconds = safeRequiredSeconds,
+                    isStrictLock = isStrictLock,
+                    hasRemainingPass = hasRemainingPass
+                )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Surface(
+                    color = if (hasRemainingPass) MonoSurfaceElevated else AccentCoralSoft,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        0.7.dp,
+                        if (hasRemainingPass) MonoBorderHairline else AccentCoral.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.HourglassBottom,
+                            contentDescription = "Daily Break Passes",
+                            tint = if (hasRemainingPass) AccentTeal else AccentCoral,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (hasRemainingPass) {
+                                "$snoozePassesRemaining / $totalDailyPasses DAILY BREAK PASSES LEFT"
+                            } else {
+                                "0 / $totalDailyPasses PASSES LEFT • RESETS AT MIDNIGHT"
+                            },
+                            color = if (hasRemainingPass) MonoSilver else AccentCoral,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono,
+                            modifier = Modifier.testTag("blocker_passes_remaining_text")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // 1. Predefined Reason Selector Card
                 Surface(
@@ -284,7 +387,7 @@ fun FullScreenAppBlockerContent(
                                     ),
                                     modifier = Modifier
                                         .heightIn(min = 42.dp)
-                                        .clickable(enabled = !isStrictLock) {
+                                        .clickable(enabled = canInputOptions) {
                                             selectedPredefinedReason = option
                                         }
                                         .testTag("blocker_reason_chip_$index")
@@ -309,6 +412,7 @@ fun FullScreenAppBlockerContent(
                             OutlinedTextField(
                                 value = customReasonText,
                                 onValueChange = { customReasonText = it },
+                                enabled = canInputOptions,
                                 singleLine = true,
                                 placeholder = {
                                     Text(
@@ -408,7 +512,7 @@ fun FullScreenAppBlockerContent(
                                     ),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
-                                        .clickable(enabled = !isStrictLock) {
+                                        .clickable(enabled = canInputOptions) {
                                             selectedUnlockMinutes = mins
                                         }
                                         .testTag("blocker_duration_chip_$mins")
@@ -441,7 +545,7 @@ fun FullScreenAppBlockerContent(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clickable(enabled = !isStrictLock && selectedUnlockMinutes > 1) {
+                                    .clickable(enabled = canInputOptions && selectedUnlockMinutes > 1) {
                                         selectedUnlockMinutes = (selectedUnlockMinutes - 1).coerceAtLeast(1)
                                     }
                                     .testTag("blocker_duration_minus_button")
@@ -449,7 +553,7 @@ fun FullScreenAppBlockerContent(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "- 1 MIN",
-                                        color = if (selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
+                                        color = if (canInputOptions && selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = PrecisionMono
@@ -464,7 +568,7 @@ fun FullScreenAppBlockerContent(
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clickable(enabled = !isStrictLock && selectedUnlockMinutes < 60) {
+                                    .clickable(enabled = canInputOptions && selectedUnlockMinutes < 60) {
                                         selectedUnlockMinutes = (selectedUnlockMinutes + 1).coerceAtMost(60)
                                     }
                                     .testTag("blocker_duration_plus_button")
@@ -472,7 +576,7 @@ fun FullScreenAppBlockerContent(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "+ 1 MIN",
-                                        color = if (selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
+                                        color = if (canInputOptions && selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = PrecisionMono
@@ -482,12 +586,16 @@ fun FullScreenAppBlockerContent(
                         }
 
                         Text(
-                            text = if (isStrictLock) {
-                                "Strict Lock is active — temporary unlock is disabled for this session/routine."
-                            } else {
-                                "Reason is logged to Stats. After $selectedUnlockMinutes min, $appDisplayName re-blocks automatically. ($snoozePassesRemaining passes)"
+                            text = when {
+                                isStrictLock -> "Strict Lock is active — temporary unlock is disabled for this session/routine."
+                                !hasRemainingPass -> "You have used all $totalDailyPasses daily break passes today. Stay focused to earn bonus points."
+                                isCooldownActive -> "Cooldown active (${ShieldPolicyRules.formatRemainingClock(liveCooldownMillis)}) after your last break expired."
+                                safeRequiredSeconds > ShieldPolicyRules.BASE_BREATHING_SECONDS ->
+                                    "Repeat-unlock mindful pause (${safeRequiredSeconds}s). After $selectedUnlockMinutes min, $appDisplayName re-blocks automatically."
+                                else ->
+                                    "Reason is logged to Stats. After $selectedUnlockMinutes min, $appDisplayName re-blocks automatically."
                             },
-                            color = MonoMuted,
+                            color = if (!hasRemainingPass && !isStrictLock) AccentCoral else MonoMuted,
                             fontSize = 11.sp,
                             fontFamily = EditorialSans,
                             lineHeight = 16.sp
@@ -545,8 +653,11 @@ fun FullScreenAppBlockerContent(
                     Text(
                         text = when {
                             isStrictLock -> "LOCKED BY STRICT MODE"
+                            !hasRemainingPass -> "0 / $totalDailyPasses DAILY PASSES LEFT"
+                            isCooldownActive -> "COOLDOWN (${ShieldPolicyRules.formatRemainingClock(liveCooldownMillis)})"
+                            !isBreathingComplete -> "BREATHE TO UNLOCK (${breathingSecondsLeft}S)"
                             !hasValidReason -> "SELECT A REASON ABOVE TO UNLOCK"
-                            else -> "UNLOCK FOR $selectedUnlockMinutes MIN"
+                            else -> "USE PASS • UNLOCK FOR $selectedUnlockMinutes MIN"
                         },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
@@ -559,7 +670,12 @@ fun FullScreenAppBlockerContent(
 }
 
 @Composable
-private fun BreathingShieldOrb() {
+private fun BreathingShieldOrb(
+    secondsRemaining: Int,
+    totalSeconds: Int,
+    isStrictLock: Boolean,
+    hasRemainingPass: Boolean
+) {
     val infiniteTransition = rememberInfiniteTransition(label = "breathing")
     val breathScale by infiniteTransition.animateFloat(
         initialValue = 0.84f,
@@ -571,9 +687,31 @@ private fun BreathingShieldOrb() {
         label = "breath_scale"
     )
 
+    val phaseLabel = when {
+        isStrictLock -> "STRICT"
+        !hasRemainingPass -> "LOCKED"
+        secondsRemaining <= 0 -> "READY"
+        else -> {
+            val elapsed = (totalSeconds - secondsRemaining).coerceAtLeast(0)
+            when ((elapsed % 12)) {
+                in 0..3 -> "INHALE"
+                in 4..6 -> "HOLD"
+                else -> "EXHALE"
+            }
+        }
+    }
+
+    val ringAccent = when {
+        isStrictLock || !hasRemainingPass -> AccentCoral
+        secondsRemaining > 0 -> AccentTeal
+        else -> AccentTeal
+    }
+
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(126.dp)
+        modifier = Modifier
+            .size(126.dp)
+            .testTag("breathing_shield_orb")
     ) {
         Box(
             modifier = Modifier
@@ -585,39 +723,58 @@ private fun BreathingShieldOrb() {
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(AccentTeal.copy(alpha = 0.28f), Color.Transparent)
+                        listOf(ringAccent.copy(alpha = 0.28f), Color.Transparent)
                     )
                 )
         )
 
         Box(
             modifier = Modifier
-                .size(88.dp)
+                .size(92.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
                         listOf(MonoSurfaceElevated, MonoPureBlack)
                     )
                 )
-                .border(1.4.dp, AccentTeal.copy(alpha = 0.78f), CircleShape),
+                .border(1.4.dp, ringAccent.copy(alpha = 0.78f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Locked",
-                    tint = AccentTeal,
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "BLOCKED",
-                    color = MonoPureWhite,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
-                )
+                if (!isStrictLock && hasRemainingPass && secondsRemaining > 0) {
+                    Text(
+                        text = "${secondsRemaining}s",
+                        color = AccentTeal,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        modifier = Modifier.testTag("breathing_countdown_text")
+                    )
+                    Text(
+                        text = phaseLabel,
+                        color = MonoSilver,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono,
+                        letterSpacing = 1.1.sp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isStrictLock || !hasRemainingPass) Icons.Default.Lock else Icons.Default.CheckCircle,
+                        contentDescription = phaseLabel,
+                        tint = ringAccent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = phaseLabel,
+                        color = MonoPureWhite,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        letterSpacing = 1.1.sp
+                    )
+                }
             }
         }
     }

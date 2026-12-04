@@ -299,6 +299,19 @@ fun ScreenTimeWatchPage(
             )
         }
 
+        item {
+            WatchMetricCard(
+                title = "App Shield",
+                primaryValue = "${snapshot.shieldedAppsCount} Shielded",
+                subtitle = if (snapshot.activeBreakCount > 0) {
+                    "${snapshot.activeBreakCount} break active • ${snapshot.temptationsResistedToday} resisted"
+                } else {
+                    "${snapshot.temptationsResistedToday} temptations resisted"
+                },
+                accentColor = if (snapshot.activeBreakCount > 0) WatchAmber else WatchIceBlue
+            )
+        }
+
         if (snapshot.topApps.isEmpty()) {
             item {
                 Card(

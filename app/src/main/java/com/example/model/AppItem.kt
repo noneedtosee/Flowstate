@@ -25,6 +25,9 @@ data class AppItem(
     val isLimitExceeded: Boolean
         get() = dailyLimitMinutes > 0 && usageMinutesToday >= dailyLimitMinutes
 
+    val isApproachingLimit: Boolean
+        get() = dailyLimitMinutes > 0 && !isLimitExceeded && limitProgress >= 0.80f
+
     val limitProgress: Float
         get() = if (dailyLimitMinutes <= 0) 0f
         else (usageMinutesToday.toFloat() / dailyLimitMinutes.toFloat()).coerceIn(0f, 1f)
