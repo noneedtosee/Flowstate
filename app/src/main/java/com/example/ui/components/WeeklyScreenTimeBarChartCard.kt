@@ -3,11 +3,9 @@ package com.example.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -41,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -57,15 +56,17 @@ import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
-import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoDim
 import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalPrismVerticalBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import java.util.Locale
 import kotlin.math.ceil
@@ -109,10 +110,8 @@ fun WeeklyScreenTimeBarChartCard(
     }
     val yAxisMidMinutes = yAxisMaxMinutes / 2
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_screen_time_chart_card")
@@ -234,10 +233,10 @@ fun WeeklyScreenTimeBarChartCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             if (selectedDay != null) {
-                Surface(
-                    color = MonoSurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.4f)),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    elevated = true,
+                    highlighted = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("screen_time_selected_tooltip")
@@ -375,18 +374,35 @@ fun WeeklyScreenTimeBarChartCard(
                             val barTop = size.height - barHeight
                             val isSelected = idx == safeSelectedIndex
 
-                            val barColor = when {
-                                day.totalSeconds <= 0 -> if (isSelected) MonoDim else MonoSurfaceHighlight
-                                isSelected || day.isToday -> AccentTeal
-                                else -> MonoSilver
+                            if (isSelected && day.totalSeconds > 0) {
+                                drawRoundRect(
+                                    color = AccentTeal.copy(alpha = 0.22f),
+                                    topLeft = Offset(barLeft - 3.dp.toPx(), barTop - 3.dp.toPx()),
+                                    size = Size(barWidth + 6.dp.toPx(), barHeight + 3.dp.toPx()),
+                                    cornerRadius = cornerRadius
+                                )
                             }
 
-                            drawRoundRect(
-                                color = barColor,
-                                topLeft = Offset(barLeft, barTop),
-                                size = Size(barWidth, barHeight),
-                                cornerRadius = cornerRadius
-                            )
+                            if (day.totalSeconds > 0 && (isSelected || day.isToday)) {
+                                drawRoundRect(
+                                    brush = OpalPrismVerticalBrush,
+                                    topLeft = Offset(barLeft, barTop),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = cornerRadius
+                                )
+                            } else {
+                                val barColor = if (day.totalSeconds <= 0) {
+                                    if (isSelected) MonoDim else MonoSurfaceHighlight
+                                } else {
+                                    MonoSilver.copy(alpha = 0.72f)
+                                }
+                                drawRoundRect(
+                                    color = barColor,
+                                    topLeft = Offset(barLeft, barTop),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = cornerRadius
+                                )
+                            }
 
                             if (isSelected) {
                                 drawRoundRect(
@@ -410,7 +426,7 @@ fun WeeklyScreenTimeBarChartCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clickable {
+                                    .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
                                         selectedIndex = idx
                                         onSelectDateKey?.invoke(day.dateKey)
                                     }
@@ -437,8 +453,10 @@ fun WeeklyScreenTimeBarChartCard(
                                     modifier = Modifier
                                         .height(22.dp)
                                         .padding(horizontal = 2.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isSelected) AccentTeal else MonoSurface.copy(alpha = 0f))
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            color = if (isSelected) MonoPureWhite else Color.Transparent
+                                        )
                                         .padding(horizontal = 4.dp)
                                 ) {
                                     Text(
@@ -494,12 +512,12 @@ private fun ScreenTimeChartMetricPill(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (highlighted) AccentTealSoft else MonoSurfaceElevated)
             .border(
-                0.6.dp,
-                if (highlighted) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline,
-                RoundedCornerShape(10.dp)
+                0.7.dp,
+                if (highlighted) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {

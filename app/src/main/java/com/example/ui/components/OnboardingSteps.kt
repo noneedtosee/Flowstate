@@ -92,9 +92,10 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
-import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCard
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -105,14 +106,14 @@ internal fun OnboardingWelcomeStep() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Custom Dark OLED Hero Illustration Banner
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.35f)),
+        // Custom Dark OLED Hero Illustration Banner with Opal Focus Gem
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = true,
+            shape = RoundedCornerShape(24.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(176.dp)
+                .height(180.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Image(
@@ -128,32 +129,42 @@ internal fun OnboardingWelcomeStep() {
                             Brush.verticalGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    MonoPureBlack.copy(alpha = 0.35f),
-                                    MonoPureBlack.copy(alpha = 0.88f)
+                                    MonoPureBlack.copy(alpha = 0.42f),
+                                    MonoPureBlack.copy(alpha = 0.90f)
                                 )
                             )
                         )
                 )
-                Column(
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(16.dp)
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    Text(
-                        text = "CALM ATTENTION // OLED",
-                        color = AccentTeal,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "Reclaim Your Focus",
-                        color = MonoPureWhite,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = EditorialSans
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "CALM ATTENTION // OLED",
+                            color = AccentTeal,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "Reclaim Your Focus",
+                            color = MonoPureWhite,
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = EditorialSans
+                        )
+                    }
+                    OpalFocusGemVisual(
+                        isSessionActive = true,
+                        size = 62.dp,
+                        showPedestal = true
                     )
                 }
             }
@@ -191,10 +202,8 @@ private fun OnboardingPromiseRow(
     title: String,
     subtitle: String
 ) {
-    Surface(
-        color = MonoSurface,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
+    OpalGlassSurface(
+        shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -207,8 +216,8 @@ private fun OnboardingPromiseRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(AccentTealSoft)
-                    .border(0.8.dp, AccentTeal.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .background(OpalGlassCardElevated)
+                    .border(0.8.dp, OpalActiveBorderBrush, RoundedCornerShape(12.dp))
             ) {
                 Icon(
                     imageVector = icon,
@@ -260,10 +269,10 @@ internal fun OnboardingPermissionsStep(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Readiness Progress Header Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(0.8.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = essentialGrantedCount == 4,
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -291,8 +300,8 @@ internal fun OnboardingPermissionsStep(
                         )
                     }
                     Surface(
-                        color = if (essentialGrantedCount == 4) AccentTealSoft else MonoSurfaceElevated,
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (essentialGrantedCount == 4) AccentTealSoft else OpalGlassCardElevated,
+                        shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(
                             0.8.dp,
                             if (essentialGrantedCount == 4) AccentTeal else MonoBorderHairline
@@ -327,17 +336,15 @@ internal fun OnboardingPermissionsStep(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = AccentTeal,
-                    trackColor = MonoSurfaceHighlight
+                    color = MonoPureWhite,
+                    trackColor = OpalGlassCardElevated
                 )
             }
         }
 
         // Combined Permissions Checklist Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
+        OpalGlassSurface(
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -410,10 +417,8 @@ internal fun OnboardingPermissionsStep(
         }
 
         // Collapsible Optional WhatsApp Lockdown Listener
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
+        OpalGlassSurface(
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -501,12 +506,12 @@ private fun ChecklistPermissionRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MonoSurfaceElevated)
+            .clip(RoundedCornerShape(15.dp))
+            .background(OpalGlassCardElevated)
             .border(
-                0.8.dp,
-                if (granted) AccentTeal.copy(alpha = 0.55f) else MonoBorderHairline,
-                RoundedCornerShape(14.dp)
+                width = 0.85.dp,
+                brush = if (granted) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                shape = RoundedCornerShape(15.dp)
             )
             .clickable(enabled = !granted) { onClick() }
             .padding(horizontal = 12.dp, vertical = 11.dp)
@@ -519,7 +524,7 @@ private fun ChecklistPermissionRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (granted) AccentTealSoft else MonoSurface)
+                .background(if (granted) AccentTealSoft else OpalGlassCard)
         ) {
             Icon(
                 imageVector = if (granted) Icons.Default.CheckCircle else icon,
@@ -549,8 +554,8 @@ private fun ChecklistPermissionRow(
         if (granted) {
             Surface(
                 color = AccentTealSoft,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(0.7.dp, AccentTeal)
+                shape = RoundedCornerShape(9.dp),
+                border = BorderStroke(0.75.dp, AccentTeal)
             ) {
                 Text(
                     text = "GRANTED",
@@ -563,8 +568,8 @@ private fun ChecklistPermissionRow(
             }
         } else {
             Surface(
-                color = AccentTeal,
-                shape = RoundedCornerShape(8.dp)
+                color = MonoPureWhite,
+                shape = RoundedCornerShape(9.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -645,10 +650,9 @@ internal fun OnboardingAppPickerStep(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Header + Shielded Counter + Quick Pick
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(0.8.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
@@ -677,7 +681,7 @@ internal fun OnboardingAppPickerStep(
                     }
                     Surface(
                         color = AccentTealSoft,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.5f))
                     ) {
                         Text(
@@ -710,9 +714,9 @@ internal fun OnboardingAppPickerStep(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(AccentTealSoft)
-                            .border(0.8.dp, AccentTeal.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .border(0.85.dp, OpalActiveBorderBrush, RoundedCornerShape(12.dp))
                             .clickable {
                                 suggestedUnblocked.forEach { onToggleAppBlocked(it.packageName) }
                             }
@@ -720,7 +724,7 @@ internal fun OnboardingAppPickerStep(
                     ) {
                         Text(
                             text = "SHIELD TOP ${suggestedUnblocked.size} DISTRACTING APPS",
-                            color = AccentTeal,
+                            color = MonoPureWhite,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono
@@ -768,10 +772,10 @@ internal fun OnboardingAppPickerStep(
                 unfocusedTextColor = MonoPureWhite,
                 focusedBorderColor = AccentTeal,
                 unfocusedBorderColor = MonoBorderHairline,
-                focusedContainerColor = MonoSurface,
-                unfocusedContainerColor = MonoSurface
+                focusedContainerColor = OpalGlassCard,
+                unfocusedContainerColor = OpalGlassCard
             ),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("onboarding_app_search_input")
@@ -790,12 +794,12 @@ internal fun OnboardingAppPickerStep(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isSelected) AccentTeal else MonoSurfaceElevated)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (isSelected) MonoPureWhite else OpalGlassCardElevated)
                         .border(
                             0.8.dp,
-                            if (isSelected) AccentTeal else MonoBorderHairline,
-                            RoundedCornerShape(9.dp)
+                            if (isSelected) MonoPureWhite else MonoBorderHairline,
+                            RoundedCornerShape(11.dp)
                         )
                         .clickable { selectedFilter = filter }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -814,10 +818,8 @@ internal fun OnboardingAppPickerStep(
 
         // Scrollable App Picker List
         if (filteredApps.isEmpty()) {
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -884,12 +886,12 @@ private fun OnboardingAppPickerRow(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MonoSurface)
+            .clip(RoundedCornerShape(15.dp))
+            .background(OpalGlassCard)
             .border(
-                0.8.dp,
-                if (app.isBlocked) AccentTeal.copy(alpha = 0.65f) else MonoBorderHairline,
-                RoundedCornerShape(14.dp)
+                width = 0.85.dp,
+                brush = if (app.isBlocked) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                shape = RoundedCornerShape(15.dp)
             )
             .clickable { onToggle() }
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -935,11 +937,11 @@ private fun OnboardingAppPickerRow(
         }
 
         Surface(
-            color = if (app.isBlocked) AccentTeal else MonoSurfaceElevated,
-            shape = RoundedCornerShape(9.dp),
+            color = if (app.isBlocked) MonoPureWhite else OpalGlassCardElevated,
+            shape = RoundedCornerShape(10.dp),
             border = BorderStroke(
                 0.8.dp,
-                if (app.isBlocked) AccentTeal else MonoBorderStrong
+                if (app.isBlocked) MonoPureWhite else MonoBorderStrong
             )
         ) {
             Text(
@@ -976,10 +978,10 @@ internal fun OnboardingGoalBackupStep(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Weekly Budget Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(0.8.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = true,
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1025,10 +1027,10 @@ internal fun OnboardingGoalBackupStep(
                 }
 
                 // Live Budget Readout Pill
-                Surface(
-                    color = MonoSurfaceElevated,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.45f)),
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(15.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -1083,12 +1085,12 @@ internal fun OnboardingGoalBackupStep(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) AccentTeal else MonoSurfaceElevated)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(if (selected) MonoPureWhite else OpalGlassCardElevated)
                                 .border(
                                     0.8.dp,
-                                    if (selected) AccentTeal else MonoBorderHairline,
-                                    RoundedCornerShape(12.dp)
+                                    if (selected) MonoPureWhite else MonoBorderHairline,
+                                    RoundedCornerShape(13.dp)
                                 )
                                 .clickable { onSelectWeeklyMinutes(preset) }
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -1116,10 +1118,8 @@ internal fun OnboardingGoalBackupStep(
         }
 
         // Shield Summary Pill
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
+        OpalGlassSurface(
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -1147,10 +1147,8 @@ internal fun OnboardingGoalBackupStep(
         }
 
         // Optional Cloud Backup Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
+        OpalGlassSurface(
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1177,9 +1175,9 @@ internal fun OnboardingGoalBackupStep(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MonoSurfaceElevated)
-                            .border(0.8.dp, AccentTeal.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(OpalGlassCardElevated)
+                            .border(0.85.dp, OpalActiveBorderBrush, RoundedCornerShape(13.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically

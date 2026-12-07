@@ -83,10 +83,8 @@ fun StatsCalendarCard(
         mutableStateOf(if (isCollapsible) initiallyExpanded else true)
     }
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("stats_calendar_card")
@@ -298,12 +296,12 @@ fun StatsCalendarCard(
                             } else {
                                 val isSelected = cell.dateKey == selectedDateKey
                                 val cellBg = when {
-                                    isSelected -> AccentTeal
+                                    isSelected -> MonoPureWhite
                                     cell.hasActivity -> MonoSurfaceElevated
                                     else -> Color.Transparent
                                 }
                                 val borderColor = when {
-                                    isSelected -> AccentTeal
+                                    isSelected -> MonoPureWhite
                                     cell.isToday -> AccentTeal.copy(alpha = 0.75f)
                                     cell.hasActivity -> MonoBorderHairline
                                     else -> Color.Transparent
@@ -314,16 +312,21 @@ fun StatsCalendarCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(42.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cellBg)
+                                        .opalSpringClickable(
+                                            enabled = !cell.isFuture,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            onSelectDate(cell.dateKey)
+                                        }
+                                        .background(
+                                            color = cellBg,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
                                         .border(
                                             width = if (cell.isToday && !isSelected) 1.1.dp else 0.7.dp,
                                             color = borderColor,
                                             shape = RoundedCornerShape(10.dp)
                                         )
-                                        .clickable(enabled = !cell.isFuture) {
-                                            onSelectDate(cell.dateKey)
-                                        }
                                         .testTag("calendar_day_${cell.dateKey}")
                                 ) {
                                     Column(

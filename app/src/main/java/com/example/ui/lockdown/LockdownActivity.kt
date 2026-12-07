@@ -70,6 +70,10 @@ import com.example.compat.OreoCompat
 import com.example.data.OpalRepository
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
+import com.example.ui.components.OpalAuroraBackdrop
+import com.example.ui.components.OpalFocusGemVisual
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalPrimaryPillButton
 import com.example.ui.components.OpalTimerDial
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
@@ -78,14 +82,15 @@ import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.ApexFocusTheme
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
-import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
-import com.example.ui.theme.MonoVoid
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCard
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
 
@@ -104,6 +109,7 @@ class LockdownActivity : ComponentActivity() {
             ApexFocusTheme {
                 val session by repository.focusSession.collectAsState()
                 val focusProgress by repository.focusProgress.collectAsState()
+                val isPowerSaveMode by repository.isPowerSaveMode.collectAsState()
 
                 // Timer updates arrive from OpalRepository's screen-aware 1Hz ticker (no duplicate polling loop).
 
@@ -131,6 +137,7 @@ class LockdownActivity : ComponentActivity() {
                     LockdownCompletedScreen(
                         session = session,
                         focusProgress = focusProgress,
+                        isPowerSaveMode = isPowerSaveMode,
                         onUnlockDevice = {
                             exitLockTaskSafely()
                             requestDismissKeyguardIfNeeded()
@@ -142,6 +149,7 @@ class LockdownActivity : ComponentActivity() {
                     LockdownActiveScreen(
                         session = session,
                         focusProgress = focusProgress,
+                        isPowerSaveMode = isPowerSaveMode,
                         onEmergencyExit = {
                             exitLockTaskSafely()
                             repository.stopFocusSession()
@@ -252,6 +260,7 @@ class LockdownActivity : ComponentActivity() {
 private fun LockdownActiveScreen(
     session: FocusSession,
     focusProgress: FocusProgressState,
+    isPowerSaveMode: Boolean,
     onEmergencyExit: () -> Unit
 ) {
     var isHoldingExit by remember { mutableStateOf(false) }
@@ -279,35 +288,32 @@ private fun LockdownActiveScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MonoPureBlack,
-                        MonoVoid,
-                        MonoPureBlack
-                    )
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp)
             .testTag("lockdown_active_screen")
     ) {
+        OpalAuroraBackdrop(
+            isSessionActive = true,
+            isPowerSaveMode = isPowerSaveMode
+        )
+
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top Lock Status Pill
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Surface(
-                    color = AccentTealSoft,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, AccentTeal.copy(alpha = 0.65f))
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(22.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Box(
                             modifier = Modifier
@@ -325,7 +331,7 @@ private fun LockdownActiveScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "DEVICE LOCKDOWN ACTIVE // REMAINING TIME",
-                            color = AccentTeal,
+                            color = MonoPureWhite,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono,
@@ -339,32 +345,33 @@ private fun LockdownActiveScreen(
                 Text(
                     text = session.sessionName,
                     color = MonoPureWhite,
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = EditorialSans,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // Center Dial & Telemetry
+            // Center Dial & Smoked Glass Telemetry
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 OpalTimerDial(
                     session = session,
-                    size = 240
+                    size = 240,
+                    isPowerSaveMode = isPowerSaveMode
                 )
 
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(0.8.dp, MonoBorderHairline),
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
                     ) {
                         Text(
                             text = "${session.formattedRemaining} UNTIL DEVICE UNLOCKS",
@@ -427,9 +434,9 @@ private fun LockdownActiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(AccentAmberSoft)
-                                    .border(0.6.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    .border(0.65.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Icon(
@@ -454,10 +461,10 @@ private fun LockdownActiveScreen(
 
             // Bottom Lock Enforcement Section
             if (session.isDeepFocus) {
-                Surface(
-                    color = MonoSurfaceElevated,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.45f)),
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("lockdown_strict_banner")
@@ -465,7 +472,9 @@ private fun LockdownActiveScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Shield,
@@ -494,9 +503,9 @@ private fun LockdownActiveScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MonoSurface)
-                        .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(OpalGlassCardElevated)
+                        .border(0.9.dp, borderColor, RoundedCornerShape(16.dp))
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onPress = {
@@ -513,7 +522,7 @@ private fun LockdownActiveScreen(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(holdProgress)
-                            .background(AccentAmber.copy(alpha = 0.3f))
+                            .background(AccentAmber.copy(alpha = 0.32f))
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -549,49 +558,47 @@ private fun LockdownActiveScreen(
 private fun LockdownCompletedScreen(
     session: FocusSession,
     focusProgress: FocusProgressState,
+    isPowerSaveMode: Boolean,
     onUnlockDevice: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MonoPureBlack,
-                        MonoVoid,
-                        MonoPureBlack
-                    )
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp)
             .testTag("lockdown_completed_screen")
     ) {
+        OpalAuroraBackdrop(
+            isSessionActive = true,
+            isPowerSaveMode = isPowerSaveMode
+        )
+
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                color = AccentTealSoft,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, AccentTeal)
+            OpalGlassSurface(
+                elevated = true,
+                highlighted = true,
+                shape = RoundedCornerShape(22.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Session Complete",
-                        tint = AccentTeal,
+                        tint = OpalMint,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "SESSION COMPLETE // DEVICE UNLOCKED",
-                        color = AccentTeal,
+                        color = MonoPureWhite,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
@@ -604,53 +611,46 @@ private fun LockdownCompletedScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(112.dp)
-                        .clip(CircleShape)
-                        .background(AccentTealSoft)
-                        .border(2.dp, AccentTeal, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LockOpen,
-                        contentDescription = "Phone Unlocked",
-                        tint = AccentTeal,
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
+                OpalFocusGemVisual(
+                    isSessionActive = true,
+                    isPowerSaveMode = isPowerSaveMode,
+                    size = 132.dp,
+                    showPedestal = true
+                )
 
                 Text(
                     text = "Session Complete",
                     color = MonoPureWhite,
-                    fontSize = 26.sp,
+                    fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = EditorialSans
                 )
 
                 Text(
                     text = "PHONE UNLOCKED",
-                    color = AccentTeal,
+                    color = OpalMint,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = PrecisionMono,
                     letterSpacing = 2.sp
                 )
 
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, AccentTeal.copy(alpha = 0.45f)),
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(20.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp)
                     ) {
                         Text(
                             text = "+${session.lastEarnedPoints} FOCUS PTS",
                             color = AccentTeal,
-                            fontSize = 22.sp,
+                            fontSize = 23.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono
                         )
@@ -674,13 +674,9 @@ private fun LockdownCompletedScreen(
                 }
             }
 
-            Button(
+            OpalPrimaryPillButton(
                 onClick = onUnlockDevice,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentTeal,
-                    contentColor = MonoPureBlack
-                ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -695,6 +691,7 @@ private fun LockdownCompletedScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "UNLOCK DEVICE & RETURN HOME",
+                    color = MonoPureBlack,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = PrecisionMono

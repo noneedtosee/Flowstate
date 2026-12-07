@@ -71,10 +71,8 @@ fun FocusTimerHistorySection(
         groupAndSortFocusHistory(entries, sortOrder)
     }
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("focus_timer_history_section")

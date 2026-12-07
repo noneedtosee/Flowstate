@@ -116,17 +116,10 @@ fun WeeklyScreenTimeGoalCard(
         WeeklyBudgetAlertThreshold.NONE -> AccentTealSoft
     }
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (progress.thresholdReached == WeeklyBudgetAlertThreshold.NONE) {
-                MonoBorderHairline
-            } else {
-                semanticAccent.copy(alpha = 0.65f)
-            }
-        ),
+        highlighted = progress.thresholdReached == WeeklyBudgetAlertThreshold.NONE,
+        borderColor = if (progress.thresholdReached == WeeklyBudgetAlertThreshold.NONE) null else semanticAccent,
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_screen_time_goal_card")
@@ -178,13 +171,14 @@ fun WeeklyScreenTimeGoalCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clickable { showEditDialog = true }
+                        .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                            showEditDialog = true
+                        }
                         .testTag("edit_weekly_goal_button")
                 ) {
-                    Surface(
-                        color = MonoSurfaceElevated,
+                    OpalGlassSurface(
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(0.8.dp, MonoBorderStrong)
+                        elevated = true
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -258,15 +252,27 @@ fun WeeklyScreenTimeGoalCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            LinearProgressIndicator(
-                progress = { progress.usageFraction },
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = semanticAccent,
-                trackColor = MonoSurfaceHighlight
-            )
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MonoSurfaceHighlight)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.usageFraction.coerceIn(0f, 1f))
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (progress.thresholdReached == WeeklyBudgetAlertThreshold.NONE) {
+                                com.example.ui.theme.OpalPrismLinearBrush
+                            } else {
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(semanticAccent, semanticAccent))
+                            }
+                        )
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -355,10 +361,10 @@ private fun WeeklyBudgetPickerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            shape = RoundedCornerShape(24.dp),
+            elevated = true,
+            highlighted = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
@@ -398,10 +404,10 @@ private fun WeeklyBudgetPickerDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) AccentTeal else MonoSurfaceElevated)
+                                .background(if (isSelected) MonoPureWhite else MonoSurfaceElevated)
                                 .border(
                                     0.8.dp,
-                                    if (isSelected) AccentTeal else MonoBorderHairline,
+                                    if (isSelected) MonoPureWhite else MonoBorderHairline,
                                     RoundedCornerShape(10.dp)
                                 )
                                 .clickable { selectedMinutes = presetMins }
@@ -538,10 +544,10 @@ private fun WeeklyBudgetPickerDialog(
                     Button(
                         onClick = { onSave(selectedMinutes, alert80, alert100) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentTeal,
+                            containerColor = MonoPureWhite,
                             contentColor = MonoPureBlack
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)

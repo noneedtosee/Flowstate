@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -50,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +65,10 @@ import com.example.model.FocusProgressState
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
 import com.example.ui.components.AppDailyLimitEditorSheet
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalStaggeredReveal
+import com.example.ui.components.opalSpringClickable
+import com.example.ui.components.rememberAnimatedIntCount
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentCoral
@@ -81,13 +86,18 @@ import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
 
 private enum class ShieldAppFilter(val label: String) {
-    ALL("ALL"),
-    DISTRACTING("DISTRACTING"),
-    BLOCKED("SHIELDED")
+    ALL("All"),
+    DISTRACTING("Distracting"),
+    BLOCKED("Shielded")
 }
 
 @Composable
@@ -96,7 +106,6 @@ fun ShieldTab(
     focusProgress: FocusProgressState,
     permissionsStatus: SystemPermissionsStatus,
     onToggleAppBlocked: (String) -> Unit,
-    onSimulateBlock: (AppItem) -> Unit,
     onRefreshUsage: () -> Unit,
     activeShieldPreset: ShieldPreset = ShieldPreset.CUSTOM,
     snoozedApps: Map<String, Long> = emptyMap(),
@@ -112,6 +121,19 @@ fun ShieldTab(
     var selectedFilter by remember { mutableStateOf(ShieldAppFilter.ALL) }
     var editingLimitApp by remember { mutableStateOf<AppItem?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val animatedResistedToday = rememberAnimatedIntCount(
+        target = focusProgress.temptationsResistedToday,
+        label = "shield_resisted_today"
+    )
+    val animatedResistedLifetime = rememberAnimatedIntCount(
+        target = focusProgress.lifetimeTemptationsResisted,
+        label = "shield_resisted_lifetime"
+    )
+    val animatedShieldsTriggered = rememberAnimatedIntCount(
+        target = focusProgress.shieldsTriggeredToday,
+        label = "shield_triggers_today"
+    )
 
     LaunchedEffect(snoozedApps, appUnlockCooldowns) {
         nowMillis = System.currentTimeMillis()
@@ -160,398 +182,422 @@ fun ShieldTab(
             .testTag("shield_tab"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "APP SHIELD // DEVICE APPS",
-                    color = MonoMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "App Allowances & Blocking",
-                    color = MonoPureWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = EditorialSans
-                )
-            }
-
-            Surface(
-                color = MonoSurfaceElevated,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
-                modifier = Modifier
-                    .height(48.dp)
-                    .clickable { onRefreshUsage() }
-                    .testTag("shield_sync_usage_button")
+        OpalStaggeredReveal(index = 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Sync Installed Apps & Usage",
-                        tint = AccentTeal,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "SYNC APPS",
-                        color = MonoPureWhite,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        text = "App Shield",
+                        color = MonoMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = EditorialSans
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Protected Apps & Limits",
+                        color = MonoPureWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
+                }
+
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(12.dp),
+                    elevated = true,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                            onRefreshUsage()
+                        }
+                        .testTag("shield_sync_usage_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Sync Installed Apps & Usage",
+                            tint = AccentTeal,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Sync",
+                            color = MonoPureWhite,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
+                        )
+                    }
                 }
             }
         }
 
         // System Permissions Setup Card for Real Usage, Live Shield & WhatsApp Auto-Unlock
         if (!permissionsStatus.isFullyConfigured || !permissionsStatus.hasNotificationListenerPermission) {
-            Surface(
-                color = MonoSurfaceElevated,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(0.8.dp, AccentAmber.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shield_permissions_card")
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            OpalStaggeredReveal(index = 1) {
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    elevated = true,
+                    borderColor = AccentAmber,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shield_permissions_card")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AccentAmberSoft)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.WarningAmber,
-                                contentDescription = "Permissions Needed",
-                                tint = AccentAmber,
-                                modifier = Modifier.size(16.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AccentAmberSoft)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = "Permissions Needed",
+                                    tint = AccentAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Permissions Needed",
+                                color = AccentAmber,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+
                         Text(
-                            text = "PERMISSIONS FOR LIVE SHIELD & AUTO-UNLOCK",
-                            color = AccentAmber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            text = "Installed apps are read directly from your phone. Grant these permissions to enforce real-time blocking and WhatsApp Lockdown auto-unlock:",
+                            color = MonoSilver,
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans,
+                            lineHeight = 17.sp
+                        )
+
+                        PermissionActionRow(
+                            title = "Usage Access",
+                            subtitle = "Reads actual daily minutes and app open counts",
+                            isGranted = permissionsStatus.hasUsageStatsPermission,
+                            testTag = "shield_grant_usage_button",
+                            onClick = {
+                                try {
+                                    context.startActivity(OreoCompat.getUsageAccessSettingsIntent())
+                                } catch (_: Exception) {
+                                }
+                            }
+                        )
+
+                        PermissionActionRow(
+                            title = "Display Over Apps",
+                            subtitle = "Allows focus shield & lockdown screen above other apps",
+                            isGranted = permissionsStatus.hasOverlayPermission,
+                            testTag = "shield_grant_overlay_button",
+                            onClick = {
+                                try {
+                                    context.startActivity(OreoCompat.getOverlaySettingsIntent(context.packageName))
+                                } catch (_: Exception) {
+                                }
+                            }
+                        )
+
+                        PermissionActionRow(
+                            title = "App Launch Detection",
+                            subtitle = "Accessibility service to detect blocked apps & alerts immediately",
+                            isGranted = permissionsStatus.isAccessibilityEnabled,
+                            testTag = "shield_grant_accessibility_button",
+                            onClick = {
+                                try {
+                                    context.startActivity(OreoCompat.getAccessibilitySettingsIntent())
+                                } catch (_: Exception) {
+                                }
+                            }
+                        )
+
+                        PermissionActionRow(
+                            title = "WhatsApp Lockdown Auto-Unlock",
+                            subtitle = "Notification Access so incoming WhatsApp messages stop Lockdown Mode",
+                            isGranted = permissionsStatus.hasNotificationListenerPermission,
+                            testTag = "shield_grant_notification_listener_button",
+                            onClick = {
+                                try {
+                                    context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
+                                } catch (_: Exception) {
+                                }
+                            }
                         )
                     }
-
-                    Text(
-                        text = "Installed apps are read directly from your phone. Grant these permissions to enforce real-time blocking and WhatsApp Lockdown auto-unlock:",
-                        color = MonoSilver,
-                        fontSize = 12.sp,
-                        fontFamily = EditorialSans,
-                        lineHeight = 17.sp
-                    )
-
-                    PermissionActionRow(
-                        title = "Usage Access",
-                        subtitle = "Reads actual daily minutes and app open counts",
-                        isGranted = permissionsStatus.hasUsageStatsPermission,
-                        testTag = "shield_grant_usage_button",
-                        onClick = {
-                            try {
-                                context.startActivity(OreoCompat.getUsageAccessSettingsIntent())
-                            } catch (_: Exception) {
-                            }
-                        }
-                    )
-
-                    PermissionActionRow(
-                        title = "Display Over Apps",
-                        subtitle = "Allows focus shield & lockdown screen above other apps",
-                        isGranted = permissionsStatus.hasOverlayPermission,
-                        testTag = "shield_grant_overlay_button",
-                        onClick = {
-                            try {
-                                context.startActivity(OreoCompat.getOverlaySettingsIntent(context.packageName))
-                            } catch (_: Exception) {
-                            }
-                        }
-                    )
-
-                    PermissionActionRow(
-                        title = "App Launch Detection",
-                        subtitle = "Accessibility service to detect blocked apps & alerts immediately",
-                        isGranted = permissionsStatus.isAccessibilityEnabled,
-                        testTag = "shield_grant_accessibility_button",
-                        onClick = {
-                            try {
-                                context.startActivity(OreoCompat.getAccessibilitySettingsIntent())
-                            } catch (_: Exception) {
-                            }
-                        }
-                    )
-
-                    PermissionActionRow(
-                        title = "WhatsApp Lockdown Auto-Unlock",
-                        subtitle = "Notification Access so incoming WhatsApp messages stop Lockdown Mode",
-                        isGranted = permissionsStatus.hasNotificationListenerPermission,
-                        testTag = "shield_grant_notification_listener_button",
-                        onClick = {
-                            try {
-                                context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
-                            } catch (_: Exception) {
-                            }
-                        }
-                    )
                 }
             }
         }
 
-        // Daily Break Passes Card (6 daily passes enforced)
+        // Daily Break Passes Card (6 daily passes enforced) with iridescent pass pips
         val hasPasses = focusProgress.emergencySnoozePasses > 0
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(
-                0.8.dp,
-                if (hasPasses) MonoBorderHairline else AccentCoral.copy(alpha = 0.55f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("shield_break_passes_card")
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        OpalStaggeredReveal(index = 2) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                highlighted = hasPasses,
+                borderColor = if (hasPasses) null else AccentCoral,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shield_break_passes_card")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (hasPasses) AccentTealSoft else AccentCoralSoft)
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.HourglassBottom,
-                            contentDescription = "Daily Break Passes",
-                            tint = if (hasPasses) AccentTeal else AccentCoral,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Daily Break Passes",
-                            color = MonoPureWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
-                        )
-                        Text(
-                            text = "$DEFAULT_DAILY_BREAK_PASSES daily passes for mindful breaks after ${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ breathing",
-                            color = MonoMuted,
-                            fontSize = 11.sp,
-                            fontFamily = EditorialSans,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (hasPasses) AccentTealSoft else AccentCoralSoft)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.HourglassBottom,
+                                    contentDescription = "Daily Break Passes",
+                                    tint = if (hasPasses) AccentTeal else AccentCoral,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Daily Break Passes",
+                                    color = MonoPureWhite,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = "$DEFAULT_DAILY_BREAK_PASSES daily passes for mindful breaks after ${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ breathing",
+                                    color = MonoMuted,
+                                    fontSize = 11.sp,
+                                    fontFamily = EditorialSans,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
 
-                Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
 
-                Surface(
-                    color = if (hasPasses) AccentTealSoft else AccentCoralSoft,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(
-                        0.7.dp,
-                        (if (hasPasses) AccentTeal else AccentCoral).copy(alpha = 0.5f)
-                    )
-                ) {
-                    Text(
-                        text = "${focusProgress.emergencySnoozePasses} / $DEFAULT_DAILY_BREAK_PASSES",
-                        color = if (hasPasses) AccentTeal else AccentCoral,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        modifier = Modifier
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                            .testTag("shield_passes_badge")
-                    )
+                        Surface(
+                            color = if (hasPasses) AccentTealSoft else AccentCoralSoft,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(
+                                0.7.dp,
+                                (if (hasPasses) AccentTeal else AccentCoral).copy(alpha = 0.55f)
+                            )
+                        ) {
+                            Text(
+                                text = "${focusProgress.emergencySnoozePasses} / $DEFAULT_DAILY_BREAK_PASSES",
+                                color = if (hasPasses) AccentTeal else AccentCoral,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                modifier = Modifier
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    .testTag("shield_passes_badge")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        repeat(DEFAULT_DAILY_BREAK_PASSES) { idx ->
+                            val isRemaining = idx < focusProgress.emergencySnoozePasses
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        brush = if (isRemaining) {
+                                            OpalPrismLinearBrush
+                                        } else {
+                                            Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
+                                        }
+                                    )
+                            )
+                        }
+                    }
                 }
             }
         }
 
         // Shield Resistance Stats Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("shield_resistance_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        OpalStaggeredReveal(index = 3) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shield_resistance_card")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = "Temptations Resisted",
-                            tint = AccentTeal,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "SHIELD RESISTANCE STATS",
-                            color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = "Temptations Resisted",
+                                tint = OpalMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Today's Protection",
+                                color = MonoPureWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                        }
                     }
 
-                    Text(
-                        text = "+${ShieldPolicyRules.TEMPTATION_RESIST_BONUS_POINTS} PTS / RESIST",
-                        color = AccentTeal,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ShieldStatCell(
-                        label = "RESISTED TODAY",
-                        value = "${focusProgress.temptationsResistedToday}",
-                        accent = AccentTeal,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("shield_resisted_today_text")
-                    )
-                    ShieldStatCell(
-                        label = "ALL-TIME RESIST",
-                        value = "${focusProgress.lifetimeTemptationsResisted}",
-                        accent = MonoPureWhite,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("shield_resisted_lifetime_text")
-                    )
-                    ShieldStatCell(
-                        label = "BLOCKS TODAY",
-                        value = "${focusProgress.shieldsTriggeredToday}",
-                        accent = AccentAmber,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("shield_triggers_today_text")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShieldStatCell(
+                            label = "Resisted today",
+                            value = "$animatedResistedToday",
+                            accent = AccentTeal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("shield_resisted_today_text")
+                        )
+                        ShieldStatCell(
+                            label = "All-time",
+                            value = "$animatedResistedLifetime",
+                            accent = MonoPureWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("shield_resisted_lifetime_text")
+                        )
+                        ShieldStatCell(
+                            label = "Blocks today",
+                            value = "$animatedShieldsTriggered",
+                            accent = AccentAmber,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("shield_triggers_today_text")
+                        )
+                    }
                 }
             }
         }
 
         // One-Tap Shield Presets Card
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("shield_presets_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        OpalStaggeredReveal(index = 4) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shield_presets_card")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "ONE-TAP SHIELD PRESETS",
-                        color = MonoMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 1.sp
-                    )
-                    Text(
-                        text = activeShieldPreset.title.uppercase(),
-                        color = AccentTeal,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        modifier = Modifier.testTag("shield_active_preset_label")
-                    )
-                }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Quick Presets",
+                            color = MonoMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = activeShieldPreset.title,
+                            color = AccentTeal,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans,
+                            modifier = Modifier.testTag("shield_active_preset_label")
+                        )
+                    }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ShieldPreset.values().forEach { preset ->
-                        val isSelected = activeShieldPreset == preset
-                        Surface(
-                            color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                0.9.dp,
-                                if (isSelected) AccentTeal else MonoBorderHairline
-                            ),
-                            modifier = Modifier
-                                .width(156.dp)
-                                .heightIn(min = 56.dp)
-                                .clickable { onApplyShieldPreset(preset) }
-                                .testTag("shield_preset_${preset.id.lowercase()}")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShieldPreset.values().forEach { preset ->
+                            val isSelected = activeShieldPreset == preset
+                            Box(
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .heightIn(min = 58.dp)
+                                    .opalSpringClickable(shape = RoundedCornerShape(13.dp)) {
+                                        onApplyShieldPreset(preset)
+                                    }
+                                    .background(
+                                        color = if (isSelected) AccentTealSoft else OpalGlassCardElevated,
+                                        shape = RoundedCornerShape(13.dp)
+                                    )
+                                    .border(
+                                        width = if (isSelected) 1.dp else 0.7.dp,
+                                        brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                        shape = RoundedCornerShape(13.dp)
+                                    )
+                                    .testTag("shield_preset_${preset.id.lowercase()}")
                             ) {
-                                Text(
-                                    text = preset.title,
-                                    color = if (isSelected) AccentTeal else MonoPureWhite,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = preset.subtitle,
-                                    color = MonoSilver,
-                                    fontSize = 10.sp,
-                                    fontFamily = EditorialSans,
-                                    maxLines = 2,
-                                    lineHeight = 13.sp,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = preset.title,
+                                        color = if (isSelected) AccentTeal else MonoPureWhite,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = EditorialSans,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = preset.subtitle,
+                                        color = MonoSilver,
+                                        fontSize = 10.sp,
+                                        fontFamily = EditorialSans,
+                                        maxLines = 2,
+                                        lineHeight = 13.sp,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -561,507 +607,454 @@ fun ShieldTab(
 
         // Live Unlocks & Post-Break Cooldowns Card
         if (activeUnlocks.isNotEmpty() || activeCooldowns.isNotEmpty()) {
-            Surface(
-                color = MonoSurfaceElevated,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(0.8.dp, AccentAmber.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shield_active_breaks_card")
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            OpalStaggeredReveal(index = 5) {
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    elevated = true,
+                    borderColor = AccentAmber,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shield_active_breaks_card")
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = "Active Breaks & Cooldowns",
-                            tint = AccentAmber,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "LIVE BREAKS & REPEAT COOLDOWNS",
-                            color = AccentAmber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 0.9.sp
-                        )
-                    }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = "Active Breaks & Cooldowns",
+                                tint = AccentAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "LIVE BREAKS & REPEAT COOLDOWNS",
+                                color = AccentAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 0.9.sp
+                            )
+                        }
 
-                    activeUnlocks.forEach { (pkg, name, remMs) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MonoSurface)
-                                .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = name,
-                                    color = MonoPureWhite,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Unlocked • Re-blocks in ${ShieldPolicyRules.formatRemainingClock(remMs)}",
-                                    color = AccentTeal,
-                                    fontSize = 11.sp,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = AccentCoralSoft,
-                                shape = RoundedCornerShape(9.dp),
-                                border = BorderStroke(0.7.dp, AccentCoral.copy(alpha = 0.6f)),
+                        activeUnlocks.forEach { (pkg, name, remMs) ->
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable { onRelockAppNow(pkg) }
-                                    .testTag("relock_now_$pkg")
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MonoSurface)
+                                    .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = "Re-lock $name now",
-                                        tint = AccentCoral,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "RE-LOCK",
-                                        color = AccentCoral,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Black,
+                                        text = name,
+                                        color = MonoPureWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = EditorialSans,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Unlocked • Re-blocks in ${ShieldPolicyRules.formatRemainingClock(remMs)}",
+                                        color = AccentTeal,
+                                        fontSize = 11.sp,
                                         fontFamily = PrecisionMono
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    color = AccentCoralSoft,
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(0.7.dp, AccentCoral.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .opalSpringClickable(shape = RoundedCornerShape(9.dp)) {
+                                            onRelockAppNow(pkg)
+                                        }
+                                        .testTag("relock_now_$pkg")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Re-lock $name now",
+                                            tint = AccentCoral,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "RE-LOCK",
+                                            color = AccentCoral,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = PrecisionMono
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        activeCooldowns.forEach { (_, name, remMs) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MonoSurface)
+                                    .border(0.6.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = name,
+                                        color = MonoPureWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = EditorialSans,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Post-break cooldown • Locked from new pass",
+                                        color = MonoMuted,
+                                        fontSize = 11.sp,
+                                        fontFamily = EditorialSans
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    color = AccentAmberSoft,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = ShieldPolicyRules.formatRemainingClock(remMs),
+                                        color = AccentAmber,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = PrecisionMono,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                     )
                                 }
                             }
                         }
                     }
-
-                    activeCooldowns.forEach { (_, name, remMs) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MonoSurface)
-                                .border(0.6.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = name,
-                                    color = MonoPureWhite,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Post-break cooldown • Locked from new pass",
-                                    color = MonoMuted,
-                                    fontSize = 11.sp,
-                                    fontFamily = EditorialSans
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                color = AccentAmberSoft,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = ShieldPolicyRules.formatRemainingClock(remMs),
-                                    color = AccentAmber,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Test / Open Full-Screen Blocker Card
-        Surface(
-            color = MonoSurfaceElevated,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.5f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .clickable {
-                    val testApp = apps.firstOrNull { it.isBlocked }
-                        ?: apps.firstOrNull { it.isDistracting }
-                        ?: apps.firstOrNull()
-                    if (testApp != null) {
-                        onSimulateBlock(testApp)
-                    }
-                }
-                .testTag("shield_open_blocker_button")
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AccentTealSoft)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Preview Shield",
-                            tint = AccentTeal,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Open Full-Screen Blocker",
-                            color = MonoPureWhite,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
-                        )
-                        Text(
-                            text = "Choose how long to unlock an app; it automatically re-blocks when time runs out.",
-                            color = MonoSilver,
-                            fontSize = 11.sp,
-                            fontFamily = EditorialSans,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(10.dp))
-
-                Surface(
-                    color = AccentTeal,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = "OPEN",
-                        color = MonoPureBlack,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
                 }
             }
         }
 
         // Real Installed Apps List
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(0.8.dp, MonoBorderHairline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "INSTALLED APPS ON DEVICE (${apps.size})",
-                        color = MonoMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 1.sp
-                    )
-                    Text(
-                        text = "${apps.count { it.isBlocked }} SHIELDED",
-                        color = AccentTeal,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = {
+        OpalStaggeredReveal(index = 5) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "Search installed apps...",
-                            color = MonoMuted,
-                            fontSize = 13.sp,
+                            text = "Installed Apps (${apps.size})",
+                            color = MonoPureWhite,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = EditorialSans
                         )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search installed apps",
-                            tint = MonoSilver,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "${apps.count { it.isBlocked }} shielded",
+                            color = AccentTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentTeal,
-                        unfocusedBorderColor = MonoBorderHairline,
-                        focusedTextColor = MonoPureWhite,
-                        unfocusedTextColor = MonoPureWhite,
-                        cursorColor = AccentTeal,
-                        focusedContainerColor = MonoSurfaceElevated,
-                        unfocusedContainerColor = MonoSurfaceElevated
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("shield_app_search")
-                )
+                    }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ShieldAppFilter.values().forEach { filter ->
-                        val isSelected = selectedFilter == filter
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) AccentTeal else MonoSurfaceElevated)
-                                .border(
-                                    0.8.dp,
-                                    if (isSelected) AccentTeal else MonoBorderHairline,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable { selectedFilter = filter }
-                                .testTag("shield_filter_${filter.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
                             Text(
-                                text = filter.label,
-                                color = if (isSelected) MonoPureBlack else MonoSilver,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                text = "Search installed apps...",
+                                color = MonoMuted,
+                                fontSize = 13.sp,
+                                fontFamily = EditorialSans
                             )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search installed apps",
+                                tint = MonoSilver,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentTeal,
+                            unfocusedBorderColor = MonoBorderHairline,
+                            focusedTextColor = MonoPureWhite,
+                            unfocusedTextColor = MonoPureWhite,
+                            cursorColor = AccentTeal,
+                            focusedContainerColor = MonoSurfaceElevated,
+                            unfocusedContainerColor = MonoSurfaceElevated
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("shield_app_search")
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShieldAppFilter.values().forEach { filter ->
+                            val isSelected = selectedFilter == filter
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                        selectedFilter = filter
+                                    }
+                                    .background(
+                                        color = if (isSelected) OpalGlassCardElevated else MonoSurface,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .border(
+                                        width = if (isSelected) 0.9.dp else 0.75.dp,
+                                        brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .testTag("shield_filter_${filter.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = filter.label,
+                                    color = if (isSelected) MonoPureWhite else MonoMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFamily = EditorialSans
+                                )
+                            }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                if (filteredApps.isEmpty()) {
-                    Text(
-                        text = if (apps.isEmpty()) {
-                            "No launchable apps detected on this device."
-                        } else {
-                            "No installed apps match \"$searchQuery\"."
-                        },
-                        color = MonoMuted,
-                        fontSize = 12.sp,
-                        fontFamily = EditorialSans,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        filteredApps.forEach { app ->
-                            val rowAccent = when {
-                                app.isLimitExceeded -> AccentCoral
-                                app.isApproachingLimit -> AccentAmber
-                                app.isBlocked -> AccentTeal
-                                else -> MonoSilver
-                            }
-                            val unlocksToday = appDailyUnlockCounts[app.packageName] ?: 0
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MonoSurfaceElevated)
-                                    .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                    if (filteredApps.isEmpty()) {
+                        Text(
+                            text = if (apps.isEmpty()) {
+                                "No launchable apps detected on this device."
+                            } else {
+                                "No installed apps match \"$searchQuery\"."
+                            },
+                            color = MonoMuted,
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filteredApps.forEach { app ->
+                                val rowAccent = when {
+                                    app.isLimitExceeded -> AccentCoral
+                                    app.isApproachingLimit -> AccentAmber
+                                    app.isBlocked -> AccentTeal
+                                    else -> MonoSilver
+                                }
+                                val unlocksToday = appDailyUnlockCounts[app.packageName] ?: 0
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(OpalGlassCardElevated)
+                                        .border(
+                                            width = if (app.isBlocked) 0.8.dp else 0.6.dp,
+                                            brush = if (app.isBlocked) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        app.isLimitExceeded -> AccentCoral
-                                                        app.isApproachingLimit -> AccentAmber
-                                                        app.isBlocked -> AccentTeal
-                                                        else -> MonoDim
-                                                    }
-                                                )
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = app.appName,
-                                                    color = MonoPureWhite,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontFamily = EditorialSans,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                when {
-                                                    app.isLimitExceeded -> {
-                                                        Surface(
-                                                            color = AccentCoralSoft,
-                                                            shape = RoundedCornerShape(5.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "LOCKED",
-                                                                color = AccentCoral,
-                                                                fontSize = 8.sp,
-                                                                fontWeight = FontWeight.Black,
-                                                                fontFamily = PrecisionMono,
-                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    app.isApproachingLimit -> {
-                                                        Surface(
-                                                            color = AccentAmberSoft,
-                                                            shape = RoundedCornerShape(5.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "80%+",
-                                                                color = AccentAmber,
-                                                                fontSize = 8.sp,
-                                                                fontWeight = FontWeight.Black,
-                                                                fontFamily = PrecisionMono,
-                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            val limitLabel = if (app.dailyLimitMinutes <= 0) {
-                                                "No limit"
-                                            } else {
-                                                "${app.dailyLimitMinutes}m limit"
-                                            }
-                                            val unlockSuffix = if (unlocksToday > 0) " • ${unlocksToday}x break" else ""
-                                            Text(
-                                                text = "${app.category.displayName} • ${app.usageMinutesToday}m used / $limitLabel$unlockSuffix",
-                                                color = when {
-                                                    app.isLimitExceeded -> AccentCoral
-                                                    app.isApproachingLimit -> AccentAmber
-                                                    else -> MonoMuted
-                                                },
-                                                fontSize = 11.sp,
-                                                fontFamily = EditorialSans,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(6.dp))
-
-                                    Surface(
-                                        color = MonoSurface,
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(0.6.dp, MonoBorderStrong),
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clickable { editingLimitApp = app }
-                                            .testTag("edit_limit_${app.packageName}")
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            modifier = Modifier.weight(1f)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = "Edit daily limit for ${app.appName}",
-                                                tint = AccentTeal,
-                                                modifier = Modifier.size(11.dp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        when {
+                                                            app.isLimitExceeded -> AccentCoral
+                                                            app.isApproachingLimit -> AccentAmber
+                                                            app.isBlocked -> AccentTeal
+                                                            else -> MonoDim
+                                                        }
+                                                    )
                                             )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = if (app.dailyLimitMinutes <= 0) "∞" else "${app.dailyLimitMinutes}m",
-                                                color = MonoPureWhite,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = PrecisionMono
-                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = app.appName,
+                                                        color = MonoPureWhite,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontFamily = EditorialSans,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    when {
+                                                        app.isLimitExceeded -> {
+                                                            Surface(
+                                                                color = AccentCoralSoft,
+                                                                shape = RoundedCornerShape(5.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "LOCKED",
+                                                                    color = AccentCoral,
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontFamily = PrecisionMono,
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        app.isApproachingLimit -> {
+                                                            Surface(
+                                                                color = AccentAmberSoft,
+                                                                shape = RoundedCornerShape(5.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "80%+",
+                                                                    color = AccentAmber,
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontFamily = PrecisionMono,
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                val limitLabel = if (app.dailyLimitMinutes <= 0) {
+                                                    "No limit"
+                                                } else {
+                                                    "${app.dailyLimitMinutes}m limit"
+                                                }
+                                                val unlockSuffix = if (unlocksToday > 0) " • ${unlocksToday}x break" else ""
+                                                Text(
+                                                    text = "${app.category.displayName} • ${app.usageMinutesToday}m used / $limitLabel$unlockSuffix",
+                                                    color = when {
+                                                        app.isLimitExceeded -> AccentCoral
+                                                        app.isApproachingLimit -> AccentAmber
+                                                        else -> MonoMuted
+                                                    },
+                                                    fontSize = 11.sp,
+                                                    fontFamily = EditorialSans,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
+
+                                        Spacer(modifier = Modifier.width(6.dp))
+
+                                        Surface(
+                                            color = MonoSurface,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(0.6.dp, MonoBorderStrong),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                    editingLimitApp = app
+                                                }
+                                                .testTag("edit_limit_${app.packageName}")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = "Edit daily limit for ${app.appName}",
+                                                    tint = AccentTeal,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (app.dailyLimitMinutes <= 0) "∞" else "${app.dailyLimitMinutes}m",
+                                                    color = MonoPureWhite,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = PrecisionMono
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(6.dp))
+
+                                        Switch(
+                                            checked = app.isBlocked,
+                                            onCheckedChange = { onToggleAppBlocked(app.packageName) },
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = MonoPureBlack,
+                                                checkedTrackColor = AccentTeal,
+                                                uncheckedThumbColor = MonoSilver,
+                                                uncheckedTrackColor = MonoSurfaceHighlight,
+                                                uncheckedBorderColor = MonoBorderStrong
+                                            ),
+                                            modifier = Modifier.testTag("toggle_block_${app.packageName}")
+                                        )
                                     }
 
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
 
-                                    Switch(
-                                        checked = app.isBlocked,
-                                        onCheckedChange = { onToggleAppBlocked(app.packageName) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = MonoPureBlack,
-                                            checkedTrackColor = AccentTeal,
-                                            uncheckedThumbColor = MonoSilver,
-                                            uncheckedTrackColor = MonoSurfaceHighlight,
-                                            uncheckedBorderColor = MonoBorderStrong
-                                        ),
-                                        modifier = Modifier.testTag("toggle_block_${app.packageName}")
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MonoSurfaceHighlight)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(app.limitProgress)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(
+                                                    if (app.isLimitExceeded || app.isApproachingLimit) {
+                                                        Brush.horizontalGradient(listOf(rowAccent, rowAccent))
+                                                    } else {
+                                                        OpalPrismLinearBrush
+                                                    }
+                                                )
+                                        )
+                                    }
                                 }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                LinearProgressIndicator(
-                                    progress = { app.limitProgress },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp)),
-                                    color = rowAccent,
-                                    trackColor = MonoSurfaceHighlight
-                                )
                             }
                         }
                     }
@@ -1087,23 +1080,22 @@ fun ShieldTab(
 private fun ShieldStatCell(
     label: String,
     value: String,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(MonoSurfaceElevated)
-            .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(OpalGlassCardElevated)
+            .border(0.7.dp, OpalSpecularBorderBrush, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,
             color = MonoMuted,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = PrecisionMono,
-            letterSpacing = 0.6.sp,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = EditorialSans,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

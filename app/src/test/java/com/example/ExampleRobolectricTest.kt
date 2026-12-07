@@ -277,6 +277,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun testMainActivityAndLockdownActivityLaunchCleanly() {
+        org.robolectric.shadows.ShadowChoreographer.setPostFrameCallbackDelay(16)
         val mainController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
         val mainActivity = mainController.get()
         assertNotNull(mainActivity)
@@ -292,11 +293,14 @@ class ExampleRobolectricTest {
         val lockdownController = org.robolectric.Robolectric.buildActivity(
             com.example.ui.lockdown.LockdownActivity::class.java
         ).setup()
-        assertNotNull(lockdownController.get())
-
-        repo.stopFocusSession()
-        lockdownController.pause().stop().destroy()
-        mainController.pause().stop().destroy()
+        try {
+            assertNotNull(lockdownController.get())
+        } finally {
+            repo.stopFocusSession()
+            lockdownController.pause().stop().destroy()
+            mainController.pause().stop().destroy()
+            org.robolectric.shadows.ShadowChoreographer.setPostFrameCallbackDelay(0)
+        }
     }
 
     @Test
@@ -517,6 +521,7 @@ class ExampleRobolectricTest {
         assertNotNull(repo.apps.value)
 
         // Launch MainActivity & LockdownActivity (API 26 pre-O_MR1 lockscreen flag branch)
+        org.robolectric.shadows.ShadowChoreographer.setPostFrameCallbackDelay(16)
         val mainController = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
         assertNotNull(mainController.get())
 
@@ -529,11 +534,14 @@ class ExampleRobolectricTest {
         val lockdownController = org.robolectric.Robolectric.buildActivity(
             com.example.ui.lockdown.LockdownActivity::class.java
         ).setup()
-        assertNotNull(lockdownController.get())
-
-        repo.stopFocusSession()
-        lockdownController.pause().stop().destroy()
-        mainController.pause().stop().destroy()
+        try {
+            assertNotNull(lockdownController.get())
+        } finally {
+            repo.stopFocusSession()
+            lockdownController.pause().stop().destroy()
+            mainController.pause().stop().destroy()
+            org.robolectric.shadows.ShadowChoreographer.setPostFrameCallbackDelay(0)
+        }
     }
 
     @Test

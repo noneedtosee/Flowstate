@@ -120,10 +120,8 @@ fun PerAppScreenTimeBreakdownCard(
         if (showAllApps) breakdown.items else breakdown.items.take(5)
     }
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("per_app_breakdown_card")
@@ -217,15 +215,30 @@ fun PerAppScreenTimeBreakdownCard(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (isSelected) AccentTeal else Color.Transparent)
-                            .clickable { period = candidate }
+                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                period = candidate
+                            }
+                            .background(
+                                color = if (isSelected) com.example.ui.theme.OpalGlassCardElevated else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(
+                                        0.85.dp,
+                                        com.example.ui.theme.OpalActiveBorderBrush,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .testTag("per_app_period_${candidate.name.lowercase()}"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = candidate.label,
-                            color = if (isSelected) MonoPureBlack else MonoSilver,
+                            color = if (isSelected) MonoPureWhite else MonoMuted,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono
@@ -410,12 +423,12 @@ private fun CategoryChip(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) AccentTeal else MonoSurfaceElevated)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) MonoPureWhite else MonoSurfaceElevated)
             .border(
                 0.8.dp,
-                if (selected) AccentTeal else MonoBorderHairline,
-                RoundedCornerShape(9.dp)
+                if (selected) MonoPureWhite else MonoBorderHairline,
+                RoundedCornerShape(10.dp)
             )
             .clickable { onClick() }
             .padding(horizontal = 11.dp, vertical = 8.dp)
@@ -532,15 +545,27 @@ private fun PerAppBreakdownRow(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        LinearProgressIndicator(
-            progress = { item.shareFraction.coerceIn(0.04f, 1f) },
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = if (item.isBlocked) AccentTeal else MonoOffWhite,
-            trackColor = MonoSurfaceHighlight
-        )
+                .clip(RoundedCornerShape(2.dp))
+                .background(MonoSurfaceHighlight)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(item.shareFraction.coerceIn(0.04f, 1f))
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (item.isBlocked) {
+                            com.example.ui.theme.OpalPrismLinearBrush
+                        } else {
+                            androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MonoOffWhite, MonoSilver))
+                        }
+                    )
+            )
+        }
 
         AnimatedVisibility(
             visible = isExpanded,
@@ -608,12 +633,12 @@ private fun PerAppBreakdownRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (item.isBlocked) AccentTealSoft else AccentTeal)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (item.isBlocked) AccentTealSoft else MonoPureWhite)
                         .border(
-                            0.8.dp,
+                            0.85.dp,
                             if (item.isBlocked) AccentTeal else MonoBorderStrong,
-                            RoundedCornerShape(10.dp)
+                            RoundedCornerShape(12.dp)
                         )
                         .clickable { onToggleShield() }
                         .testTag("per_app_shield_toggle_${item.packageName}")

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +54,8 @@ import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.PrecisionMono
 
 private val DAILY_FOCUS_GOAL_PRESETS = listOf(15, 30, 45, 60, 90)
@@ -72,23 +74,17 @@ fun FocusStreakCard(
     )
 
     val streakCount = streakSummary.currentStreakDays
+    val animatedStreak = rememberAnimatedIntCount(streakCount, "focus_streak_count_anim")
     val statusBadgeText = when {
         streakSummary.isGoalMetToday -> "GOAL MET TODAY"
         streakSummary.isStreakAtRiskToday -> "EXTEND TODAY"
         else -> "START STREAK"
     }
 
-    Surface(
-        color = MonoSurfaceElevated,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (streakSummary.isGoalMetToday || streakCount > 0) {
-                AccentTeal.copy(alpha = 0.5f)
-            } else {
-                MonoBorderStrong
-            }
-        ),
+        elevated = true,
+        highlighted = streakSummary.isGoalMetToday || streakCount > 0,
         modifier = modifier
             .fillMaxWidth()
             .testTag("dashboard_focus_streak_card")
@@ -115,7 +111,7 @@ fun FocusStreakCard(
                         Icon(
                             imageVector = Icons.Default.LocalFireDepartment,
                             contentDescription = "Focus Streak",
-                            tint = if (streakCount > 0) AccentTeal else MonoMuted,
+                            tint = if (streakCount > 0) OpalMint else MonoMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -137,17 +133,21 @@ fun FocusStreakCard(
                     }
                 }
 
-                Surface(
-                    color = if (streakSummary.isGoalMetToday) AccentTeal else MonoSurface,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (streakSummary.isGoalMetToday) AccentTeal else MonoBorderHairline
-                    )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            color = if (streakSummary.isGoalMetToday) AccentTealSoft else MonoSurface
+                        )
+                        .border(
+                            0.8.dp,
+                            if (streakSummary.isGoalMetToday) OpalMint.copy(alpha = 0.55f) else MonoBorderHairline,
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
                     Text(
                         text = statusBadgeText,
-                        color = if (streakSummary.isGoalMetToday) MonoPureBlack else MonoOffWhite,
+                        color = if (streakSummary.isGoalMetToday) OpalMint else MonoOffWhite,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
@@ -169,7 +169,7 @@ fun FocusStreakCard(
                     modifier = Modifier.testTag("focus_streak_count")
                 ) {
                     Text(
-                        text = "$streakCount",
+                        text = "$animatedStreak",
                         color = MonoPureWhite,
                         fontSize = 36.sp,
                         fontWeight = FontWeight.Black,
@@ -242,11 +242,7 @@ fun FocusStreakCard(
                         .fillMaxWidth(animatedProgress)
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(AccentTeal.copy(alpha = 0.7f), AccentTeal)
-                            )
-                        )
+                        .background(OpalPrismLinearBrush)
                 )
             }
 
@@ -263,7 +259,7 @@ fun FocusStreakCard(
                     } else {
                         "${formatSummaryMinutes(streakSummary.remainingSecondsToday)} left to hit today's ${streakSummary.dailyGoalMinutes}m goal"
                     },
-                    color = if (streakSummary.isGoalMetToday) AccentTeal else MonoSilver,
+                    color = if (streakSummary.isGoalMetToday) OpalMint else MonoSilver,
                     fontSize = 11.sp,
                     fontFamily = EditorialSans,
                     modifier = Modifier.weight(1f)
@@ -277,7 +273,9 @@ fun FocusStreakCard(
                         fontWeight = FontWeight.Bold,
                         fontFamily = EditorialSans,
                         modifier = Modifier
-                            .clickable { onOpenFocusTimer() }
+                            .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                onOpenFocusTimer()
+                            }
                             .padding(vertical = 4.dp, horizontal = 6.dp)
                             .testTag("focus_streak_open_timer_button")
                     )
@@ -303,16 +301,16 @@ fun FocusStreakCard(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    when {
-                                        day.isGoalMet -> AccentTeal
+                                    color = when {
+                                        day.isGoalMet -> AccentTealSoft
                                         day.isToday -> MonoSurface
                                         else -> MonoSurfaceHighlight
                                     }
                                 )
                                 .border(
-                                    width = if (day.isToday && !day.isGoalMet) 1.4.dp else 0.8.dp,
+                                    width = if (day.isGoalMet || day.isToday) 1.1.dp else 0.8.dp,
                                     color = when {
-                                        day.isGoalMet -> AccentTeal
+                                        day.isGoalMet -> OpalMint.copy(alpha = 0.72f)
                                         day.isToday -> AccentTeal
                                         else -> MonoBorderHairline
                                     },
@@ -323,7 +321,7 @@ fun FocusStreakCard(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Goal met",
-                                    tint = MonoPureBlack,
+                                    tint = OpalMint,
                                     modifier = Modifier.size(15.dp)
                                 )
                             } else if (day.focusedSeconds > 0) {
@@ -348,10 +346,8 @@ fun FocusStreakCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Surface(
-                color = MonoSurface,
+            OpalGlassSurface(
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -422,30 +418,32 @@ fun FocusStreakCard(
                     ) {
                         DAILY_FOCUS_GOAL_PRESETS.forEach { preset ->
                             val isSelected = streakSummary.dailyGoalMinutes == preset
-                            Surface(
-                                color = if (isSelected) AccentTeal else MonoSurfaceElevated,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(
-                                    0.8.dp,
-                                    if (isSelected) AccentTeal else MonoBorderHairline
-                                ),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clickable { onSetDailyFocusGoalMinutes(preset) }
+                                    .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                        onSetDailyFocusGoalMinutes(preset)
+                                    }
+                                    .background(
+                                        color = if (isSelected) MonoPureWhite else MonoSurfaceElevated,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .border(
+                                        0.8.dp,
+                                        if (isSelected) Color.Transparent else MonoBorderHairline,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(vertical = 8.dp)
                                     .testTag("focus_streak_goal_preset_$preset")
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "${preset}m",
-                                        color = if (isSelected) MonoPureBlack else MonoSilver,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
-                                    )
-                                }
+                                Text(
+                                    text = "${preset}m",
+                                    color = if (isSelected) MonoPureBlack else MonoSilver,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
                             }
                         }
                     }

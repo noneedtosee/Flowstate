@@ -56,8 +56,8 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoVoid
+import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.PrecisionMono
 import com.example.wearsync.LocalWatchSyncServer
 
@@ -83,10 +83,10 @@ fun WatchSyncDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = MonoPureBlack,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = bridgeState.isRunning,
+            shape = RoundedCornerShape(26.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
@@ -154,10 +154,9 @@ fun WatchSyncDialog(
                 }
 
                 // Active Switch Card
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MonoBorderHairline),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    highlighted = bridgeState.isRunning,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -195,7 +194,10 @@ fun WatchSyncDialog(
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MonoPureBlack,
-                                checkedTrackColor = AccentTeal
+                                checkedTrackColor = AccentTeal,
+                                uncheckedThumbColor = MonoSilver,
+                                uncheckedTrackColor = OpalGlassCardElevated,
+                                uncheckedBorderColor = MonoBorderStrong
                             ),
                             modifier = Modifier.testTag("watch_bridge_toggle")
                         )
@@ -203,10 +205,10 @@ fun WatchSyncDialog(
                 }
 
                 // Pairing PIN + IP Display Card
-                Surface(
-                    color = MonoSurfaceElevated,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, AccentTeal.copy(alpha = 0.4f)),
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -264,7 +266,7 @@ fun WatchSyncDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MonoSurface)
+                                .background(MonoVoid)
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Row(
@@ -328,10 +330,8 @@ fun WatchSyncDialog(
                 }
 
                 // Clear Step-by-Step Guide
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MonoBorderHairline),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -363,19 +363,16 @@ fun WatchSyncDialog(
                     }
                 }
 
-                Button(
+                OpalPrimaryPillButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentTeal,
-                        contentColor = MonoPureBlack
-                    ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(50.dp)
                 ) {
                     Text(
                         text = "Done",
+                        color = MonoPureBlack,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )

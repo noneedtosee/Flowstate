@@ -67,6 +67,11 @@ import com.example.model.AppItem
 import com.example.model.Routine
 import com.example.model.RoutineCategory
 import com.example.model.RoutineDifficulty
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalPrimaryPillButton
+import com.example.ui.components.OpalSectionHeader
+import com.example.ui.components.OpalStaggeredReveal
+import com.example.ui.components.opalSpringClickable
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
@@ -77,9 +82,11 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
-import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.MonoVoid
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCard
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import java.util.Locale
 
@@ -120,36 +127,12 @@ fun RoutinesTab(
             .testTag("routines_tab"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "SCHEDULED BLOCKS // ROUTINES",
-                    color = MonoMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Automated Focus Blocks",
-                    color = MonoPureWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = EditorialSans
-                )
-            }
-
-            Surface(
-                color = AccentTeal,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable {
+        OpalSectionHeader(
+            eyebrow = "Routines",
+            title = "Scheduled Blocks",
+            trailing = {
+                OpalPrimaryPillButton(
+                    onClick = {
                         val defaultBlocked = apps
                             .filter { it.isDistracting || it.isBlocked }
                             .map { it.packageName }
@@ -168,12 +151,9 @@ fun RoutinesTab(
                             daysOfWeek = setOf(1, 2, 3, 4, 5, 6, 7),
                             blockedAppPackageNames = defaultBlocked
                         )
-                    }
-                    .testTag("routines_new_block_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("routines_new_block_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
@@ -183,15 +163,15 @@ fun RoutinesTab(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "NEW BLOCK",
+                        text = "New Routine",
                         color = MonoPureBlack,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
-        }
+        )
 
         // Scrollable Category Filter Chips
         Row(
@@ -200,24 +180,29 @@ fun RoutinesTab(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val allSelected = selectedCategoryFilter == null
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (selectedCategoryFilter == null) AccentTeal else MonoSurface)
-                    .border(
-                        0.8.dp,
-                        if (selectedCategoryFilter == null) AccentTeal else MonoBorderHairline,
-                        RoundedCornerShape(9.dp)
+                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                        selectedCategoryFilter = null
+                    }
+                    .background(
+                        color = if (allSelected) MonoPureWhite else OpalGlassCard,
+                        shape = RoundedCornerShape(12.dp)
                     )
-                    .clickable { selectedCategoryFilter = null }
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (allSelected) MonoPureWhite else MonoBorderHairline,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 13.dp, vertical = 9.dp)
             ) {
                 Text(
-                    text = "ALL",
-                    color = if (selectedCategoryFilter == null) MonoPureBlack else MonoSilver,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono
+                    text = "All",
+                    color = if (allSelected) MonoPureBlack else MonoSilver,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = EditorialSans
                 )
             }
 
@@ -225,32 +210,34 @@ fun RoutinesTab(
                 val isSelected = selectedCategoryFilter == cat
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isSelected) AccentTeal else MonoSurface)
-                        .border(
-                            0.8.dp,
-                            if (isSelected) AccentTeal else MonoBorderHairline,
-                            RoundedCornerShape(9.dp)
+                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                            selectedCategoryFilter = cat
+                        }
+                        .background(
+                            color = if (isSelected) MonoPureWhite else OpalGlassCard,
+                            shape = RoundedCornerShape(12.dp)
                         )
-                        .clickable { selectedCategoryFilter = cat }
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                        .border(
+                            width = 0.8.dp,
+                            color = if (isSelected) MonoPureWhite else MonoBorderHairline,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 13.dp, vertical = 9.dp)
                 ) {
                     Text(
-                        text = cat.displayName.uppercase(),
+                        text = cat.displayName,
                         color = if (isSelected) MonoPureBlack else MonoSilver,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
         }
 
         if (filteredRoutines.isEmpty()) {
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
+            OpalGlassSurface(
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -258,23 +245,32 @@ fun RoutinesTab(
                         .fillMaxWidth()
                         .padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Schedule,
-                        contentDescription = "No routines",
-                        tint = MonoMuted,
-                        modifier = Modifier.size(30.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .background(OpalGlassCardElevated)
+                            .border(0.75.dp, OpalSpecularBorderBrush, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Schedule,
+                            contentDescription = "No routines",
+                            tint = AccentTeal,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     Text(
-                        text = "No scheduled blocks in this category",
+                        text = "No routines in this category",
                         color = MonoPureWhite,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = EditorialSans
                     )
                     Text(
-                        text = "Tap NEW BLOCK to set a schedule and choose installed apps to block.",
+                        text = "Tap New Routine to set a schedule and pick apps to block.",
                         color = MonoMuted,
                         fontSize = 12.sp,
                         fontFamily = EditorialSans
@@ -283,7 +279,7 @@ fun RoutinesTab(
             }
         }
 
-        filteredRoutines.forEach { routine ->
+        filteredRoutines.forEachIndexed { index, routine ->
             val selectedAppNames = remember(routine.blockedAppPackageNames, appsByPackage) {
                 routine.blockedAppPackageNames.mapNotNull { pkg ->
                     appsByPackage[pkg]?.appName ?: pkg.substringAfterLast('.').replaceFirstChar {
@@ -292,234 +288,146 @@ fun RoutinesTab(
                 }.sorted()
             }
 
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(
-                    0.8.dp,
-                    if (routine.isEnabled) AccentTeal.copy(alpha = 0.5f) else MonoBorderHairline
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        isCreatingNewRoutine = false
-                        editorTargetRoutine = routine
-                    }
-                    .testTag("routine_card_${routine.id}")
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (routine.isEnabled) AccentTeal else MonoDim)
-                            )
-                            Text(
-                                text = routine.category.displayName.uppercase(),
-                                color = MonoMuted,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono,
-                                letterSpacing = 1.sp
-                            )
-                            Surface(
-                                color = if (routine.isEnabled) AccentTealSoft else MonoSurfaceElevated,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(
-                                    0.6.dp,
-                                    if (routine.isEnabled) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
-                                )
-                            ) {
-                                Text(
-                                    text = routine.difficulty.displayName.uppercase(),
-                                    color = if (routine.isEnabled) AccentTeal else MonoSilver,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = PrecisionMono,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
+            OpalStaggeredReveal(index = index) {
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    elevated = routine.isEnabled,
+                    highlighted = routine.isEnabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .opalSpringClickable(shape = RoundedCornerShape(22.dp)) {
+                            isCreatingNewRoutine = false
+                            editorTargetRoutine = routine
                         }
-
-                        Switch(
-                            checked = routine.isEnabled,
-                            onCheckedChange = { onToggleRoutine(routine.id, it) },
-                            modifier = Modifier.testTag("routine_switch_${routine.id}"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MonoPureBlack,
-                                checkedTrackColor = AccentTeal,
-                                uncheckedThumbColor = MonoSilver,
-                                uncheckedTrackColor = MonoSurfaceHighlight,
-                                uncheckedBorderColor = MonoBorderStrong
-                            )
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = routine.name,
-                        color = MonoPureWhite,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Schedule,
-                                contentDescription = "Time",
-                                tint = if (routine.isEnabled) AccentTeal else MonoMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = routine.formattedTimeRange,
-                                color = MonoPureWhite,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
-                            )
-                        }
-
-                        // Visual 7-day active dot strip
+                        .testTag("routine_card_${routine.id}")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ROUTINE_DAY_CHIPS.forEach { (dayInt, letter) ->
-                                val active = routine.daysOfWeek.contains(dayInt)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Box(
-                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                active && routine.isEnabled -> AccentTealSoft
-                                                active -> MonoSurfaceElevated
-                                                else -> MonoPureBlack
-                                            }
-                                        )
-                                        .border(
-                                            0.6.dp,
-                                            when {
-                                                active && routine.isEnabled -> AccentTeal.copy(alpha = 0.6f)
-                                                active -> MonoBorderStrong
-                                                else -> MonoBorderHairline
-                                            },
-                                            CircleShape
-                                        )
+                                        .background(if (routine.isEnabled) AccentTeal else MonoDim)
+                                )
+                                Text(
+                                    text = routine.category.displayName,
+                                    color = MonoMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = EditorialSans
+                                )
+                                Surface(
+                                    color = if (routine.isEnabled) AccentTealSoft else OpalGlassCardElevated,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        0.7.dp,
+                                        if (routine.isEnabled) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
+                                    )
                                 ) {
                                     Text(
-                                        text = letter,
-                                        color = when {
-                                            active && routine.isEnabled -> AccentTeal
-                                            active -> MonoPureWhite
-                                            else -> MonoDim
-                                        },
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
+                                        text = routine.difficulty.displayName,
+                                        color = if (routine.isEnabled) AccentTeal else MonoSilver,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = EditorialSans,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
+
+                            Switch(
+                                checked = routine.isEnabled,
+                                onCheckedChange = { onToggleRoutine(routine.id, it) },
+                                modifier = Modifier.testTag("routine_switch_${routine.id}"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MonoPureBlack,
+                                    checkedTrackColor = AccentTeal,
+                                    uncheckedThumbColor = MonoSilver,
+                                    uncheckedTrackColor = OpalGlassCardElevated,
+                                    uncheckedBorderColor = MonoBorderStrong
+                                )
+                            )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                    // Selected Apps Summary Strip
-                    Surface(
-                        color = MonoSurfaceElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.6.dp, MonoBorderHairline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Text(
+                            text = routine.name,
+                            color = MonoPureWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Shield,
-                                        contentDescription = "Blocked apps",
-                                        tint = if (selectedAppNames.isNotEmpty() && routine.isEnabled) AccentTeal else MonoPureWhite,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (selectedAppNames.isEmpty()) {
-                                            "NO APPS SELECTED"
-                                        } else {
-                                            "${selectedAppNames.size} APPS BLOCKED"
-                                        },
-                                        color = if (selectedAppNames.isEmpty()) MonoMuted else MonoPureWhite,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
-                                    )
-                                }
-
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = "Time",
+                                    tint = if (routine.isEnabled) AccentTeal else MonoMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "TAP TO EDIT APPS",
-                                    color = MonoMuted,
-                                    fontSize = 8.sp,
+                                    text = routine.formattedTimeRange,
+                                    color = MonoPureWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
                                     fontFamily = PrecisionMono
                                 )
                             }
 
-                            if (selectedAppNames.isNotEmpty()) {
-                                val preview = selectedAppNames.take(3)
-                                val extraCount = (selectedAppNames.size - preview.size).coerceAtLeast(0)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    preview.forEach { appName ->
-                                        Surface(
-                                            color = MonoPureBlack,
-                                            shape = RoundedCornerShape(6.dp),
-                                            border = BorderStroke(0.6.dp, MonoBorderHairline)
-                                        ) {
-                                            Text(
-                                                text = appName,
-                                                color = MonoSilver,
-                                                fontSize = 11.sp,
-                                                fontFamily = EditorialSans,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            // Visual 7-day active dot strip
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ROUTINE_DAY_CHIPS.forEach { (dayInt, letter) ->
+                                    val active = routine.daysOfWeek.contains(dayInt)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    active && routine.isEnabled -> AccentTealSoft
+                                                    active -> OpalGlassCardElevated
+                                                    else -> MonoVoid
+                                                }
                                             )
-                                        }
-                                    }
-                                    if (extraCount > 0) {
+                                            .border(
+                                                0.65.dp,
+                                                when {
+                                                    active && routine.isEnabled -> AccentTeal.copy(alpha = 0.6f)
+                                                    active -> MonoBorderStrong
+                                                    else -> MonoBorderHairline
+                                                },
+                                                CircleShape
+                                            )
+                                    ) {
                                         Text(
-                                            text = "+$extraCount",
-                                            color = AccentTeal,
-                                            fontSize = 10.sp,
+                                            text = letter,
+                                            color = when {
+                                                active && routine.isEnabled -> AccentTeal
+                                                active -> MonoPureWhite
+                                                else -> MonoDim
+                                            },
+                                            fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = PrecisionMono
                                         )
@@ -527,60 +435,138 @@ fun RoutinesTab(
                                 }
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = MonoSurfaceHighlight,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.8.dp, MonoBorderStrong),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clickable {
-                                    isCreatingNewRoutine = false
-                                    editorTargetRoutine = routine
-                                }
-                                .testTag("routine_edit_button_${routine.id}")
+                        // Selected Apps Summary Strip
+                        OpalGlassSurface(
+                            elevated = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit Routine and Apps",
-                                    tint = MonoPureWhite,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "EDIT & SELECT APPS",
-                                    color = MonoPureWhite,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Default.Shield,
+                                            contentDescription = "Blocked apps",
+                                            tint = if (selectedAppNames.isNotEmpty() && routine.isEnabled) AccentTeal else MonoPureWhite,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (selectedAppNames.isEmpty()) {
+                                                "No apps selected"
+                                            } else {
+                                                "${selectedAppNames.size} blocked"
+                                            },
+                                            color = if (selectedAppNames.isEmpty()) MonoMuted else MonoPureWhite,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = EditorialSans
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "Edit apps",
+                                        color = MonoMuted,
+                                        fontSize = 10.sp,
+                                        fontFamily = EditorialSans
+                                    )
+                                }
+
+                                if (selectedAppNames.isNotEmpty()) {
+                                    val preview = selectedAppNames.take(3)
+                                    val extraCount = (selectedAppNames.size - preview.size).coerceAtLeast(0)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        preview.forEach { appName ->
+                                            Surface(
+                                                color = MonoVoid,
+                                                shape = RoundedCornerShape(7.dp),
+                                                border = BorderStroke(0.6.dp, MonoBorderHairline)
+                                            ) {
+                                                Text(
+                                                    text = appName,
+                                                    color = MonoSilver,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = EditorialSans,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                        if (extraCount > 0) {
+                                            Text(
+                                                text = "+$extraCount",
+                                                color = AccentTeal,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = PrecisionMono
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
-                        IconButton(
-                            onClick = { onDeleteRoutine(routine.id) },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("routine_delete_button_${routine.id}")
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Routine",
-                                tint = MonoMuted,
-                                modifier = Modifier.size(18.dp)
+                            Text(
+                                text = "Tap card to customize",
+                                color = MonoMuted,
+                                fontSize = 11.sp,
+                                fontFamily = EditorialSans
                             )
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        isCreatingNewRoutine = false
+                                        editorTargetRoutine = routine
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("routine_edit_button_${routine.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Routine",
+                                        tint = AccentTeal,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { onDeleteRoutine(routine.id) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("routine_delete_button_${routine.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete Routine",
+                                        tint = MonoMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -654,10 +640,10 @@ private fun RoutineEditorModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = MonoPureBlack,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = true,
+            shape = RoundedCornerShape(26.dp),
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 560.dp)
@@ -767,19 +753,23 @@ private fun RoutineEditorModal(
                                 val selected = category == cat
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (selected) AccentTeal else MonoSurface)
-                                        .border(
-                                            0.8.dp,
-                                            if (selected) AccentTeal else MonoBorderHairline,
-                                            RoundedCornerShape(9.dp)
+                                        .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                            category = cat
+                                        }
+                                        .background(
+                                            color = if (selected) AccentTealSoft else OpalGlassCard,
+                                            shape = RoundedCornerShape(10.dp)
                                         )
-                                        .clickable { category = cat }
+                                        .border(
+                                            width = 0.85.dp,
+                                            brush = if (selected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
                                         .padding(horizontal = 11.dp, vertical = 9.dp)
                                 ) {
                                     Text(
                                         text = cat.displayName.uppercase(),
-                                        color = if (selected) MonoPureBlack else MonoSilver,
+                                        color = if (selected) MonoPureWhite else MonoSilver,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = PrecisionMono
@@ -804,31 +794,33 @@ private fun RoutineEditorModal(
                         ) {
                             RoutineDifficulty.values().forEach { diff ->
                                 val selected = difficulty == diff
-                                Surface(
-                                    color = if (selected) AccentTeal else MonoSurface,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        0.8.dp,
-                                        if (selected) AccentTeal else MonoBorderHairline
-                                    ),
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
-                                        .clickable { difficulty = diff }
-                                        .testTag("routine_difficulty_${diff.name}")
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(
-                                            text = diff.displayName.uppercase(),
-                                            color = if (selected) MonoPureBlack else MonoSilver,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Black,
-                                            fontFamily = PrecisionMono
+                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                            difficulty = diff
+                                        }
+                                        .background(
+                                            color = if (selected) AccentTealSoft else OpalGlassCard,
+                                            shape = RoundedCornerShape(12.dp)
                                         )
-                                    }
+                                        .border(
+                                            width = 0.9.dp,
+                                            brush = if (selected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .testTag("routine_difficulty_${diff.name}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = diff.displayName.uppercase(),
+                                        color = if (selected) AccentTeal else MonoSilver,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = PrecisionMono,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                    )
                                 }
                             }
                         }
@@ -918,20 +910,19 @@ private fun RoutineEditorModal(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSelected) AccentTeal else MonoSurface)
-                                        .border(
-                                            0.8.dp,
-                                            if (isSelected) AccentTeal else MonoBorderHairline,
-                                            CircleShape
-                                        )
-                                        .clickable {
+                                        .opalSpringClickable(shape = CircleShape) {
                                             selectedDays = if (isSelected && selectedDays.size > 1) {
                                                 selectedDays - dayInt
                                             } else {
                                                 selectedDays + dayInt
                                             }
                                         }
+                                        .background(if (isSelected) MonoPureWhite else OpalGlassCard, CircleShape)
+                                        .border(
+                                            0.8.dp,
+                                            if (isSelected) MonoPureWhite else MonoBorderHairline,
+                                            CircleShape
+                                        )
                                         .testTag("routine_day_$dayInt")
                                 ) {
                                     Text(
@@ -973,8 +964,8 @@ private fun RoutineEditorModal(
                             }
 
                             Surface(
-                                color = MonoSurfaceElevated,
-                                shape = RoundedCornerShape(8.dp),
+                                color = OpalGlassCardElevated,
+                                shape = RoundedCornerShape(9.dp),
                                 border = BorderStroke(0.6.dp, MonoBorderHairline),
                                 modifier = Modifier
                                     .clickable { onRefreshApps() }
@@ -1069,7 +1060,7 @@ private fun RoutineEditorModal(
 
                         if (sortedAndFilteredApps.isEmpty()) {
                             Surface(
-                                color = MonoSurface,
+                                color = OpalGlassCard,
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(0.6.dp, MonoBorderHairline),
                                 modifier = Modifier.fillMaxWidth()
@@ -1091,11 +1082,11 @@ private fun RoutineEditorModal(
                                 sortedAndFilteredApps.forEach { app ->
                                     val isChecked = selectedPackages.contains(app.packageName)
                                     Surface(
-                                        color = if (isChecked) AccentTealSoft.copy(alpha = 0.7f) else MonoSurface,
-                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isChecked) AccentTealSoft.copy(alpha = 0.72f) else OpalGlassCard,
+                                        shape = RoundedCornerShape(13.dp),
                                         border = BorderStroke(
-                                            0.8.dp,
-                                            if (isChecked) AccentTeal else MonoBorderHairline
+                                            0.85.dp,
+                                            if (isChecked) OpalActiveBorderBrush else OpalSpecularBorderBrush
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1132,7 +1123,7 @@ private fun RoutineEditorModal(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     Surface(
-                                                        color = MonoPureBlack,
+                                                        color = MonoVoid,
                                                         shape = RoundedCornerShape(5.dp),
                                                         border = BorderStroke(0.5.dp, MonoBorderHairline)
                                                     ) {
@@ -1206,9 +1197,12 @@ private fun RoutineEditorModal(
 
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(0.8.dp, MonoBorderHairline),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MonoSilver),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = OpalGlassCardElevated,
+                            contentColor = MonoSilver
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -1239,9 +1233,9 @@ private fun RoutineEditorModal(
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentTeal,
+                            containerColor = MonoPureWhite,
                             contentColor = MonoPureBlack
                         ),
                         modifier = Modifier
@@ -1272,10 +1266,8 @@ private fun TimeSlotEditorCard(
     onStepMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MonoSurface,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
+    OpalGlassSurface(
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier
     ) {
         Column(
@@ -1291,9 +1283,9 @@ private fun TimeSlotEditorCard(
                 fontFamily = PrecisionMono
             )
             Surface(
-                color = MonoSurfaceElevated,
-                shape = RoundedCornerShape(9.dp),
-                border = BorderStroke(0.8.dp, MonoBorderStrong),
+                color = OpalGlassCardElevated,
+                shape = RoundedCornerShape(11.dp),
+                border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -1303,7 +1295,7 @@ private fun TimeSlotEditorCard(
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
                         text = String.format(Locale.getDefault(), "%02d:%02d", hour, minute),
-                        color = AccentTeal,
+                        color = MonoPureWhite,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono
@@ -1315,8 +1307,8 @@ private fun TimeSlotEditorCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
-                    color = MonoPureBlack,
-                    shape = RoundedCornerShape(6.dp),
+                    color = MonoVoid,
+                    shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(0.6.dp, MonoBorderHairline),
                     modifier = Modifier
                         .weight(1f)
@@ -1327,8 +1319,8 @@ private fun TimeSlotEditorCard(
                     }
                 }
                 Surface(
-                    color = MonoPureBlack,
-                    shape = RoundedCornerShape(6.dp),
+                    color = MonoVoid,
+                    shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(0.6.dp, MonoBorderHairline),
                     modifier = Modifier
                         .weight(1f)
@@ -1351,8 +1343,8 @@ private fun QuickSelectPill(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = MonoSurface,
-        shape = RoundedCornerShape(8.dp),
+        color = OpalGlassCard,
+        shape = RoundedCornerShape(9.dp),
         border = BorderStroke(0.7.dp, MonoBorderHairline),
         modifier = modifier
             .clickable { onClick() }

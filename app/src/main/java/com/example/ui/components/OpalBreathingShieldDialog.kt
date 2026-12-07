@@ -1,21 +1,23 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,9 +59,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -85,8 +90,14 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
 
@@ -100,6 +111,7 @@ fun OpalBreathingShieldDialog(
     requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
     cooldownRemainingMillis: Long = 0L,
     totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
+    isPowerSaveMode: Boolean = false,
     onStayFocused: () -> Unit,
     onTakeBreak: (Int, String) -> Unit,
     modifier: Modifier = Modifier
@@ -120,6 +132,7 @@ fun OpalBreathingShieldDialog(
             requiredBreathingSeconds = requiredBreathingSeconds,
             cooldownRemainingMillis = cooldownRemainingMillis,
             totalDailyPasses = totalDailyPasses,
+            isPowerSaveMode = isPowerSaveMode,
             onStayFocused = onStayFocused,
             onUnlockForMinutes = onTakeBreak,
             modifier = modifier.testTag("opal_breathing_shield_dialog")
@@ -138,6 +151,7 @@ fun FullScreenAppBlockerContent(
     requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
     cooldownRemainingMillis: Long = 0L,
     totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
+    isPowerSaveMode: Boolean = false,
     onStayFocused: () -> Unit,
     onUnlockForMinutes: (Int, String) -> Unit,
     modifier: Modifier = Modifier
@@ -192,12 +206,17 @@ fun FullScreenAppBlockerContent(
     val canUnlockTemporarily = canInputOptions && hasValidReason && isBreathingComplete && !isCooldownActive
     val appDisplayName = blockedApp?.appName ?: "Blocked App"
 
-    Surface(
-        color = MonoPureBlack,
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .background(MonoPureBlack)
             .testTag("fullscreen_app_blocker_screen")
     ) {
+        OpalAuroraBackdrop(
+            isSessionActive = true,
+            isPowerSaveMode = isPowerSaveMode
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -214,24 +233,18 @@ fun FullScreenAppBlockerContent(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Status Pill
-                Surface(
-                    color = when {
-                        !hasRemainingPass && !isStrictLock -> AccentCoralSoft
-                        isTimeLimitExpired || isCooldownActive -> AccentAmberSoft
-                        else -> AccentTealSoft
-                    },
+                OpalGlassSurface(
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(
-                        0.8.dp,
-                        when {
-                            !hasRemainingPass && !isStrictLock -> AccentCoral.copy(alpha = 0.65f)
-                            isTimeLimitExpired || isCooldownActive -> AccentAmber.copy(alpha = 0.65f)
-                            else -> AccentTeal.copy(alpha = 0.6f)
-                        }
-                    )
+                    elevated = true,
+                    highlighted = hasRemainingPass && !isTimeLimitExpired && !isCooldownActive,
+                    borderColor = when {
+                        !hasRemainingPass && !isStrictLock -> AccentCoral
+                        isTimeLimitExpired || isCooldownActive -> AccentAmber
+                        else -> null
+                    }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -270,7 +283,7 @@ fun FullScreenAppBlockerContent(
                 Text(
                     text = appDisplayName,
                     color = MonoPureWhite,
-                    fontSize = 26.sp,
+                    fontSize = 27.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = EditorialSans,
                     textAlign = TextAlign.Center
@@ -288,62 +301,81 @@ fun FullScreenAppBlockerContent(
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Guided Breathing Ring with Real Enforced Countdown
+                // Guided Breathing Opal Gem & Aurora Rings
                 BreathingShieldOrb(
                     secondsRemaining = breathingSecondsLeft,
                     totalSeconds = safeRequiredSeconds,
                     isStrictLock = isStrictLock,
-                    hasRemainingPass = hasRemainingPass
+                    hasRemainingPass = hasRemainingPass,
+                    isPowerSaveMode = isPowerSaveMode
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Surface(
-                    color = if (hasRemainingPass) MonoSurfaceElevated else AccentCoralSoft,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(
-                        0.7.dp,
-                        if (hasRemainingPass) MonoBorderHairline else AccentCoral.copy(alpha = 0.55f)
-                    )
+                // Pass Count Pill + 6 Iridescent Pass Pips
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    elevated = true,
+                    borderColor = if (hasRemainingPass) null else AccentCoral
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.HourglassBottom,
-                            contentDescription = "Daily Break Passes",
-                            tint = if (hasRemainingPass) AccentTeal else AccentCoral,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (hasRemainingPass) {
-                                "$snoozePassesRemaining / $totalDailyPasses DAILY BREAK PASSES LEFT"
-                            } else {
-                                "0 / $totalDailyPasses PASSES LEFT • RESETS AT MIDNIGHT"
-                            },
-                            color = if (hasRemainingPass) MonoSilver else AccentCoral,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            modifier = Modifier.testTag("blocker_passes_remaining_text")
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.HourglassBottom,
+                                contentDescription = "Daily Break Passes",
+                                tint = if (hasRemainingPass) AccentTeal else AccentCoral,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (hasRemainingPass) {
+                                    "$snoozePassesRemaining / $totalDailyPasses DAILY BREAK PASSES LEFT"
+                                } else {
+                                    "0 / $totalDailyPasses PASSES LEFT • RESETS AT MIDNIGHT"
+                                },
+                                color = if (hasRemainingPass) MonoSilver else AccentCoral,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono,
+                                modifier = Modifier.testTag("blocker_passes_remaining_text")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.width(180.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            repeat(totalDailyPasses.coerceAtLeast(1)) { idx ->
+                                val isRemaining = idx < snoozePassesRemaining
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(
+                                            brush = if (isRemaining) {
+                                                OpalPrismLinearBrush
+                                            } else {
+                                                Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
+                                            }
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // 1. Predefined Reason Selector Card
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (hasValidReason) AccentTeal.copy(alpha = 0.7f) else MonoBorderHairline
-                    ),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    highlighted = hasValidReason,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -378,32 +410,35 @@ fun FullScreenAppBlockerContent(
                         ) {
                             PREDEFINED_UNLOCK_REASONS.forEachIndexed { index, option ->
                                 val isSelected = selectedPredefinedReason == option
-                                Surface(
-                                    color = if (isSelected) AccentTeal else MonoSurfaceElevated,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        0.8.dp,
-                                        if (isSelected) AccentTeal else MonoBorderHairline
-                                    ),
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .heightIn(min = 42.dp)
-                                        .clickable(enabled = canInputOptions) {
+                                        .opalSpringClickable(
+                                            enabled = canInputOptions,
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
                                             selectedPredefinedReason = option
                                         }
+                                        .background(
+                                            color = if (isSelected) AccentTealSoft else OpalGlassCardElevated,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            width = if (isSelected) 0.95.dp else 0.75.dp,
+                                            brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .padding(horizontal = 13.dp, vertical = 9.dp)
                                         .testTag("blocker_reason_chip_$index")
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
-                                    ) {
-                                        Text(
-                                            text = option,
-                                            color = if (isSelected) MonoPureBlack else MonoSilver,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            fontFamily = EditorialSans
-                                        )
-                                    }
+                                    Text(
+                                        text = option,
+                                        color = if (isSelected) MonoPureWhite else MonoSilver,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontFamily = EditorialSans
+                                    )
                                 }
                             }
                         }
@@ -441,10 +476,8 @@ fun FullScreenAppBlockerContent(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // 2. Ask How Long to Unlock Section
-                Surface(
-                    color = MonoSurface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(0.8.dp, MonoBorderHairline),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -503,32 +536,35 @@ fun FullScreenAppBlockerContent(
                         ) {
                             presetMinutes.forEach { mins ->
                                 val isSelected = selectedUnlockMinutes == mins
-                                Surface(
-                                    color = if (isSelected) AccentTeal else MonoSurfaceElevated,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        0.8.dp,
-                                        if (isSelected) AccentTeal else MonoBorderHairline
-                                    ),
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
-                                        .clickable(enabled = canInputOptions) {
+                                        .opalSpringClickable(
+                                            enabled = canInputOptions,
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
                                             selectedUnlockMinutes = mins
                                         }
+                                        .background(
+                                            color = if (isSelected) MonoPureWhite else OpalGlassCardElevated,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            width = if (isSelected) 0.9.dp else 0.75.dp,
+                                            brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
                                         .testTag("blocker_duration_chip_$mins")
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(
-                                            text = "${mins}M",
-                                            color = if (isSelected) MonoPureBlack else MonoSilver,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Black,
-                                            fontFamily = PrecisionMono
-                                        )
-                                    }
+                                    Text(
+                                        text = "${mins}M",
+                                        color = if (isSelected) MonoPureBlack else MonoSilver,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFamily = PrecisionMono
+                                    )
                                 }
                             }
                         }
@@ -538,50 +574,52 @@ fun FullScreenAppBlockerContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                color = MonoPureBlack,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.8.dp, MonoBorderHairline),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clickable(enabled = canInputOptions && selectedUnlockMinutes > 1) {
+                                    .opalSpringClickable(
+                                        enabled = canInputOptions && selectedUnlockMinutes > 1,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
                                         selectedUnlockMinutes = (selectedUnlockMinutes - 1).coerceAtLeast(1)
                                     }
+                                    .background(MonoPureBlack.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                    .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
                                     .testTag("blocker_duration_minus_button")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "- 1 MIN",
-                                        color = if (canInputOptions && selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
-                                    )
-                                }
+                                Text(
+                                    text = "- 1 MIN",
+                                    color = if (canInputOptions && selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
                             }
 
-                            Surface(
-                                color = MonoPureBlack,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(0.8.dp, MonoBorderHairline),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .clickable(enabled = canInputOptions && selectedUnlockMinutes < 60) {
+                                    .opalSpringClickable(
+                                        enabled = canInputOptions && selectedUnlockMinutes < 60,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
                                         selectedUnlockMinutes = (selectedUnlockMinutes + 1).coerceAtMost(60)
                                     }
+                                    .background(MonoPureBlack.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                    .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
                                     .testTag("blocker_duration_plus_button")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "+ 1 MIN",
-                                        color = if (canInputOptions && selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
-                                    )
-                                }
+                                Text(
+                                    text = "+ 1 MIN",
+                                    color = if (canInputOptions && selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
                             }
                         }
 
@@ -605,17 +643,13 @@ fun FullScreenAppBlockerContent(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Button(
+                OpalPrimaryPillButton(
                     onClick = onStayFocused,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentTeal,
-                        contentColor = MonoPureBlack
-                    ),
-                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("shield_stay_focused_button")
+                        .heightIn(min = 54.dp)
+                        .testTag("shield_stay_focused_button"),
+                    shape = RoundedCornerShape(18.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
@@ -626,6 +660,7 @@ fun FullScreenAppBlockerContent(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "STAY FOCUSED (+15 PTS)",
+                        color = MonoPureBlack,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono
@@ -638,13 +673,14 @@ fun FullScreenAppBlockerContent(
                     onClick = { onUnlockForMinutes(selectedUnlockMinutes, effectiveReason) },
                     enabled = canUnlockTemporarily,
                     colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = OpalGlassCardElevated,
                         contentColor = if (canUnlockTemporarily) MonoPureWhite else MonoMuted
                     ),
                     border = BorderStroke(
                         0.9.dp,
-                        if (canUnlockTemporarily) MonoBorderStrong else MonoBorderHairline
+                        if (canUnlockTemporarily) OpalActiveBorderBrush else Brush.linearGradient(listOf(MonoBorderHairline, MonoBorderHairline))
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
@@ -674,18 +710,35 @@ private fun BreathingShieldOrb(
     secondsRemaining: Int,
     totalSeconds: Int,
     isStrictLock: Boolean,
-    hasRemainingPass: Boolean
+    hasRemainingPass: Boolean,
+    isPowerSaveMode: Boolean = false
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "breathing")
-    val breathScale by infiniteTransition.animateFloat(
-        initialValue = 0.84f,
-        targetValue = 1.16f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breath_scale"
-    )
+    val breathState: androidx.compose.runtime.State<Float>?
+    val orbitalSpinState: androidx.compose.runtime.State<Float>?
+    if (!isPowerSaveMode) {
+        val infiniteTransition = rememberInfiniteTransition(label = "breathing_opal_orb")
+        breathState = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(3400, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath_phase"
+        )
+        orbitalSpinState = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(14000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "breath_spin"
+        )
+    } else {
+        breathState = null
+        orbitalSpinState = null
+    }
 
     val phaseLabel = when {
         isStrictLock -> "STRICT"
@@ -701,51 +754,89 @@ private fun BreathingShieldOrb(
         }
     }
 
-    val ringAccent = when {
-        isStrictLock || !hasRemainingPass -> AccentCoral
-        secondsRemaining > 0 -> AccentTeal
-        else -> AccentTeal
-    }
+    val isLockedOrExhausted = isStrictLock || !hasRemainingPass
+    val primaryGlow = if (isLockedOrExhausted) AccentCoral else AccentTeal
+    val secondaryGlow = if (isLockedOrExhausted) AccentAmber else OpalViolet
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(126.dp)
+            .size(144.dp)
             .testTag("breathing_shield_orb")
     ) {
-        Box(
-            modifier = Modifier
-                .size(104.dp)
-                .graphicsLayer {
-                    scaleX = breathScale
-                    scaleY = breathScale
-                }
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(ringAccent.copy(alpha = 0.28f), Color.Transparent)
-                    )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val breathPhase = breathState?.value ?: 0.5f
+            val orbitalDeg = orbitalSpinState?.value ?: 0f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f
+
+            // Concentric breathing aurora wash
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryGlow.copy(alpha = 0.30f + 0.16f * breathPhase),
+                        secondaryGlow.copy(alpha = 0.16f + 0.08f * breathPhase),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = maxR * (0.76f + 0.24f * breathPhase)
+                ),
+                radius = maxR * (0.76f + 0.24f * breathPhase),
+                center = center
+            )
+
+            // Expanding outer ripple ring
+            drawCircle(
+                color = primaryGlow.copy(alpha = 0.42f * (1f - breathPhase * 0.55f)),
+                radius = maxR * (0.64f + 0.24f * breathPhase),
+                center = center,
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+
+            // Rotating iridescent halo ring
+            rotate(degrees = orbitalDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        0.0f to primaryGlow,
+                        0.32f to MonoPureWhite.copy(alpha = 0.85f),
+                        0.66f to secondaryGlow,
+                        0.88f to OpalMint,
+                        1.0f to primaryGlow,
+                        center = center
+                    ),
+                    radius = maxR * 0.66f,
+                    center = center,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
                 )
-        )
+            }
+        }
 
         Box(
             modifier = Modifier
-                .size(92.dp)
+                .size(94.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(MonoSurfaceElevated, MonoPureBlack)
+                        listOf(OpalGlassCardElevated, MonoSurfaceElevated, MonoPureBlack)
                     )
                 )
-                .border(1.4.dp, ringAccent.copy(alpha = 0.78f), CircleShape),
+                .border(
+                    width = 1.1.dp,
+                    brush = if (isLockedOrExhausted) {
+                        Brush.linearGradient(listOf(AccentCoral, AccentCoral.copy(alpha = 0.5f)))
+                    } else {
+                        OpalActiveBorderBrush
+                    },
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!isStrictLock && hasRemainingPass && secondsRemaining > 0) {
                     Text(
                         text = "${secondsRemaining}s",
-                        color = AccentTeal,
-                        fontSize = 20.sp,
+                        color = OpalMint,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
                         modifier = Modifier.testTag("breathing_countdown_text")
@@ -760,10 +851,10 @@ private fun BreathingShieldOrb(
                     )
                 } else {
                     Icon(
-                        imageVector = if (isStrictLock || !hasRemainingPass) Icons.Default.Lock else Icons.Default.CheckCircle,
+                        imageVector = if (isLockedOrExhausted) Icons.Default.Lock else Icons.Default.CheckCircle,
                         contentDescription = phaseLabel,
-                        tint = ringAccent,
-                        modifier = Modifier.size(19.dp)
+                        tint = primaryGlow,
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(

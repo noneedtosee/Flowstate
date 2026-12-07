@@ -256,8 +256,28 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
-    fun getAppByPackage(packageName: String): AppItem? {
+    fun getAppByPackage(
+        packageName: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): AppItem? {
+        ensureDailyRollover(nowMillis)
         return appsByPackage[packageName] ?: _apps.value.firstOrNull { it.packageName == packageName }
+    }
+
+    internal fun seedAppsForTests(
+        appList: List<AppItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        ensureDailyRollover(nowMillis)
+        appsByPackage = appList.associateBy { it.packageName }
+        _apps.value = appList
+        knownBlockedApps.clear()
+        for (item in appList) {
+            if (item.isBlocked || item.isLimitExceeded || item.isDistracting) {
+                knownBlockedApps[item.packageName] = item
+            }
+        }
+        recalculateDailyStats(appList, nowMillis)
     }
 
     fun setScreenInteractive(interactive: Boolean, nowMillis: Long = System.currentTimeMillis()) {
@@ -565,10 +585,15 @@ class OpalRepository private constructor(private val context: Context) {
         loadInstalledApps()
     }
 
+    fun onSystemDateOrTimeChanged(nowMillis: Long = System.currentTimeMillis()) {
+        ensureDailyRollover(nowMillis)
+        refreshUsageStatsAsync(force = true)
+    }
+
     fun refreshUsageStatsAsync(force: Boolean = false, minCooldownMs: Long = 60_000L) {
+        val rolledOver = ensureDailyRollover()
         val elapsed = SystemClock.elapsedRealtime()
-        if (!force && lastUsageRefreshElapsedMs > 0L && (elapsed - lastUsageRefreshElapsedMs) < minCooldownMs) {
-            ensureDailyRollover()
+        if (!force && !rolledOver && lastUsageRefreshElapsedMs > 0L && (elapsed - lastUsageRefreshElapsedMs) < minCooldownMs) {
             return
         }
         if (!isUsageScanInFlight.compareAndSet(false, true)) return
@@ -683,7 +708,10 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
-    private fun recalculateDailyStats(appList: List<AppItem>) {
+    private fun recalculateDailyStats(
+        appList: List<AppItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
         val totalMins = appList.sumOf { it.usageMinutesToday }
         val distractingMins = appList.filter { it.isDistracting || it.isBlocked }.sumOf { it.usageMinutesToday }
         val productiveMins = appList.filter { !it.isDistracting && !it.isBlocked }.sumOf { it.usageMinutesToday }
@@ -1913,7 +1941,7 @@ class OpalRepository private constructor(private val context: Context) {
                 .edit()
                 .putBoolean("hasCompletedOnboarding", state.hasCompletedOnboarding)
                 .putInt("initialWeeklyGoalMinutes", state.initialWeeklyGoalMinutes)
-                .apply()
+                .commit()
         } catch (_: Exception) {
         }
     }
@@ -2086,42 +2114,62 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
-    fun evaluateExternalAppLaunch(app: AppItem): BlockDecision {
-        onForegroundAppChanged(app.packageName)
-        knownBlockedApps[app.packageName] = app
-        val isSnoozed = isAppSnoozed(app.packageName)
-        if (app.isDistracting && !isSnoozed) {
+    fun evaluateExternalAppLaunch(
+        app: AppItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): BlockDecision {
+        val rolledOver = ensureDailyRollover(nowMillis)
+        val resolvedApp = if (rolledOver) {
+            getAppByPackage(app.packageName, nowMillis) ?: app.copy(usageMinutesToday = 0)
+        } else {
+            app
+        }
+        onForegroundAppChanged(resolvedApp.packageName)
+        knownBlockedApps[resolvedApp.packageName] = resolvedApp
+        val isSnoozed = isAppSnoozed(resolvedApp.packageName, nowMillis)
+        if (resolvedApp.isDistracting && !isSnoozed) {
             recordDistractingAppOpen(
-                packageName = app.packageName,
-                appName = app.appName,
-                categoryLabel = app.category.displayName
+                packageName = resolvedApp.packageName,
+                appName = resolvedApp.appName,
+                categoryLabel = resolvedApp.category.displayName,
+                eventTimeMillis = nowMillis
             )
         }
-        val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        val decision = AppBlockerEngine.evaluate(resolvedApp, _focusSession.value, _routines.value, isSnoozed)
         if (decision.shouldBlock) {
-            recordShieldTriggered(app.packageName)
+            recordShieldTriggered(resolvedApp.packageName, nowMillis)
             _isTimeLimitReblock.value = false
-            _simulatedForegroundApp.value = app
+            _simulatedForegroundApp.value = resolvedApp
             _activeBlockDecision.value = decision
         }
         return decision
     }
 
-    fun simulateLaunchApp(app: AppItem) {
-        knownBlockedApps[app.packageName] = app
-        if (app.isDistracting) {
+    fun simulateLaunchApp(
+        app: AppItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val rolledOver = ensureDailyRollover(nowMillis)
+        val resolvedApp = if (rolledOver) {
+            getAppByPackage(app.packageName, nowMillis) ?: app.copy(usageMinutesToday = 0)
+        } else {
+            app
+        }
+        knownBlockedApps[resolvedApp.packageName] = resolvedApp
+        if (resolvedApp.isDistracting) {
             recordDistractingAppOpen(
-                packageName = app.packageName,
-                appName = app.appName,
-                categoryLabel = app.category.displayName
+                packageName = resolvedApp.packageName,
+                appName = resolvedApp.appName,
+                categoryLabel = resolvedApp.category.displayName,
+                eventTimeMillis = nowMillis
             )
         }
         _isTimeLimitReblock.value = false
-        _simulatedForegroundApp.value = app
-        val isSnoozed = isAppSnoozed(app.packageName)
-        val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        _simulatedForegroundApp.value = resolvedApp
+        val isSnoozed = isAppSnoozed(resolvedApp.packageName, nowMillis)
+        val decision = AppBlockerEngine.evaluate(resolvedApp, _focusSession.value, _routines.value, isSnoozed)
         if (decision.shouldBlock) {
-            recordShieldTriggered(app.packageName)
+            recordShieldTriggered(resolvedApp.packageName, nowMillis)
         }
         _activeBlockDecision.value = decision
     }
@@ -2413,17 +2461,19 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
-    fun isAppSnoozed(packageName: String): Boolean {
+    fun isAppSnoozed(
+        packageName: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
         val expiry = _snoozedApps.value[packageName] ?: return false
-        val now = System.currentTimeMillis()
-        if (now < expiry) {
+        if (nowMillis < expiry) {
             return true
         }
         val map = _snoozedApps.value.toMutableMap()
         if (map.remove(packageName) != null) {
             _snoozedApps.value = map
             val cooldowns = _appUnlockCooldowns.value.toMutableMap()
-            cooldowns[packageName] = now + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+            cooldowns[packageName] = nowMillis + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
             _appUnlockCooldowns.value = cooldowns
         }
         return false
@@ -2484,7 +2534,8 @@ class OpalRepository private constructor(private val context: Context) {
             }
             val computedKey = currentLocalDateKey(nowMillis)
             cachedRolloverDayStartMs = cal.timeInMillis
-            cachedRolloverDayEndMs = cachedRolloverDayStartMs + 24L * 60L * 60L * 1000L
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            cachedRolloverDayEndMs = cal.timeInMillis
             cachedRolloverDateKey = computedKey
             computedKey
         }
@@ -2510,9 +2561,66 @@ class OpalRepository private constructor(private val context: Context) {
         _appUnlockCooldowns.value = emptyMap()
         lastShieldTriggerEventMillis.clear()
         daily80LimitAlertedKeys.removeAll { !it.startsWith("$todayKey|") }
+        lastUsageRefreshElapsedMs = 0L
+
+        val activeSnoozes = _snoozedApps.value.filterValues { it > nowMillis }
+        if (activeSnoozes.size != _snoozedApps.value.size) {
+            _snoozedApps.value = activeSnoozes
+        }
+
+        // Reset daily screen time per app to 0 while keeping manual isBlocked shields and limits intact
+        val currentApps = _apps.value
+        val resetApps = if (currentApps.any { it.usageMinutesToday != 0 }) {
+            currentApps.map { app ->
+                if (app.usageMinutesToday != 0) app.copy(usageMinutesToday = 0) else app
+            }
+        } else {
+            currentApps
+        }
+        if (resetApps !== currentApps) {
+            _apps.value = resetApps
+        }
+        if (appsByPackage.isNotEmpty()) {
+            val updatedByPkg = LinkedHashMap<String, AppItem>(appsByPackage.size)
+            for ((pkg, item) in appsByPackage) {
+                updatedByPkg[pkg] = if (item.usageMinutesToday != 0) item.copy(usageMinutesToday = 0) else item
+            }
+            appsByPackage = updatedByPkg
+        }
+        if (knownBlockedApps.isNotEmpty()) {
+            for ((pkg, item) in knownBlockedApps.entries) {
+                if (item.usageMinutesToday != 0) {
+                    knownBlockedApps[pkg] = item.copy(usageMinutesToday = 0)
+                }
+            }
+        }
+
+        val activeApp = _simulatedForegroundApp.value
+        val activeDecision = _activeBlockDecision.value
+        if (activeApp != null && activeDecision != null && activeDecision.shouldBlock) {
+            val resetTarget = appsByPackage[activeApp.packageName]
+                ?: knownBlockedApps[activeApp.packageName]
+                ?: activeApp.copy(usageMinutesToday = 0)
+            val reEvaluated = AppBlockerEngine.evaluate(
+                app = resetTarget,
+                session = _focusSession.value,
+                routines = _routines.value,
+                isSnoozed = activeSnoozes[resetTarget.packageName]?.let { nowMillis < it } == true
+            )
+            if (reEvaluated.shouldBlock) {
+                _simulatedForegroundApp.value = resetTarget
+                _activeBlockDecision.value = reEvaluated
+            } else {
+                _isTimeLimitReblock.value = false
+                _simulatedForegroundApp.value = null
+                _activeBlockDecision.value = null
+            }
+        }
+
         _focusSession.value = _focusSession.value.copy(
             emergencySnoozePassesRemaining = DEFAULT_DAILY_BREAK_PASSES
         )
+        recalculateDailyStats(resetApps, nowMillis)
         saveFocusProgressToPrefs(updated, nowMillis)
         saveAppShieldOverridesToPrefs()
         syncStreakFromFocusHistory(nowMillis)

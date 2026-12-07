@@ -83,8 +83,8 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.PrecisionMono
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -222,10 +222,10 @@ fun GoogleSignInButton(
         },
         enabled = !isLoading,
         colors = ButtonDefaults.buttonColors(
-            containerColor = AccentTeal,
+            containerColor = MonoPureWhite,
             contentColor = MonoPureBlack
         ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
@@ -302,10 +302,10 @@ fun CloudSyncDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, MonoBorderStrong),
+        OpalGlassSurface(
+            elevated = true,
+            highlighted = currentUser != null,
+            shape = RoundedCornerShape(26.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
@@ -327,9 +327,9 @@ fun CloudSyncDialog(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (currentUser != null) AccentTealSoft else MonoSurfaceElevated)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (currentUser != null) AccentTealSoft else OpalGlassCardElevated)
                         ) {
                             Icon(
                                 imageVector = if (currentUser != null) Icons.Default.CloudDone else Icons.Default.CloudOff,
@@ -376,9 +376,9 @@ fun CloudSyncDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MonoSurfaceElevated)
-                            .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(OpalGlassCardElevated)
+                            .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(16.dp))
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -411,7 +411,11 @@ fun CloudSyncDialog(
                     OutlinedButton(
                         onClick = onDismiss,
                         border = BorderStroke(0.8.dp, MonoBorderStrong),
-                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = OpalGlassCardElevated,
+                            contentColor = MonoOffWhite
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -437,9 +441,9 @@ fun CloudSyncDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MonoSurfaceElevated)
-                                .border(0.8.dp, AccentTeal.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(OpalGlassCardElevated)
+                                .border(0.85.dp, OpalActiveBorderBrush, RoundedCornerShape(16.dp))
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -505,10 +509,10 @@ fun CloudSyncDialog(
                             },
                             enabled = !isWorking && cloudRepo != null,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentTeal,
+                                containerColor = MonoPureWhite,
                                 contentColor = MonoPureBlack
                             ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -548,7 +552,11 @@ fun CloudSyncDialog(
                             },
                             enabled = !isWorking && cloudRepo != null,
                             border = BorderStroke(0.8.dp, MonoBorderStrong),
-                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = OpalGlassCardElevated,
+                                contentColor = MonoPureWhite
+                            ),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -610,9 +618,9 @@ fun CloudSyncDialog(
 
                 if (!statusMessage.isNullOrBlank()) {
                     Surface(
-                        color = MonoSurfaceElevated,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(0.6.dp, MonoBorderStrong),
+                        color = OpalGlassCardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.7.dp, MonoBorderStrong),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(

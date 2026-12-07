@@ -11,7 +11,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -61,7 +62,10 @@ import com.example.model.FocusIntensity
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.model.SessionMode
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.OpalTimerDial
+import com.example.ui.components.opalSpringClickable
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -70,12 +74,15 @@ import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoMuted
+import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -109,7 +116,7 @@ fun TimerTab(
         onRefreshPermissions()
     }
 
-    val presetDurations = listOf(1, 15, 25, 45, 60)
+    val presetDurations = listOf(15, 25, 45, 60)
 
     Column(
         modifier = modifier
@@ -119,210 +126,200 @@ fun TimerTab(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Session Status Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "FOCUS SESSION // CHRONOGRAPH",
-                    color = MonoMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (focusSession.isRunning) "Focus Session Active" else "Select Intensity & Duration",
-                    color = MonoPureWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = EditorialSans
-                )
-            }
-
-            Surface(
-                color = when {
-                    focusSession.isPaused -> AccentAmberSoft
-                    focusSession.isRunning -> AccentTealSoft
-                    else -> MonoSurfaceElevated
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(
-                    0.8.dp,
-                    when {
-                        focusSession.isPaused -> AccentAmber.copy(alpha = 0.65f)
-                        focusSession.isRunning -> AccentTeal.copy(alpha = 0.65f)
-                        else -> MonoBorderHairline
-                    }
-                )
+        OpalStaggeredReveal(index = 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    focusSession.isPaused -> AccentAmber
-                                    focusSession.isRunning -> AccentTeal
-                                    else -> MonoSilver
-                                }
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = when {
-                            focusSession.isPaused -> "PAUSED"
-                            focusSession.isRunning -> "ACTIVE"
-                            else -> "READY"
-                        },
-                        color = when {
-                            focusSession.isPaused -> AccentAmber
-                            focusSession.isRunning -> AccentTeal
-                            else -> MonoSilver
-                        },
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono
+                        text = "Deep Focus",
+                        color = MonoMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = EditorialSans
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (focusSession.isRunning) "Session in Progress" else "Configure Focus",
+                        color = MonoPureWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            color = when {
+                                focusSession.isPaused -> AccentAmberSoft
+                                focusSession.isRunning -> AccentTealSoft
+                                else -> MonoSurfaceElevated
+                            }
+                        )
+                        .border(
+                            width = 0.85.dp,
+                            brush = when {
+                                focusSession.isPaused -> Brush.linearGradient(listOf(AccentAmber.copy(alpha = 0.65f), AccentAmber.copy(alpha = 0.4f)))
+                                focusSession.isRunning -> OpalActiveBorderBrush
+                                else -> OpalSpecularBorderBrush
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        focusSession.isPaused -> AccentAmber
+                                        focusSession.isRunning -> AccentTeal
+                                        else -> MonoSilver
+                                    }
+                                )
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                focusSession.isPaused -> "Paused"
+                                focusSession.isRunning -> "Active"
+                                else -> "Ready"
+                            },
+                            color = when {
+                                focusSession.isPaused -> AccentAmber
+                                focusSession.isRunning -> AccentTeal
+                                else -> MonoSilver
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
+                        )
+                    }
                 }
             }
         }
 
         // Central Chronograph Dial
-        Surface(
-            color = MonoSurface,
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(
-                width = if (focusSession.isRunning) 1.1.dp else 0.8.dp,
-                color = when {
-                    focusSession.isPaused -> AccentAmber.copy(alpha = 0.65f)
-                    focusSession.isRunning -> AccentTeal.copy(alpha = 0.65f)
-                    else -> MonoBorderHairline
-                }
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 20.dp, horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+        OpalStaggeredReveal(index = 1) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                elevated = focusSession.isRunning,
+                highlighted = focusSession.isRunning && !focusSession.isPaused,
+                borderColor = if (focusSession.isPaused) AccentAmber else null,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                OpalTimerDial(
-                    session = focusSession,
-                    size = dialSize,
-                    previewMinutes = selectedMinutes
-                )
-
-                if (focusSession.isRunning) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MonoSurfaceElevated)
-                            .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "DEPTH: ${focusProgress.currentIntensity.displayName.uppercase()}",
-                            color = AccentTeal,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
-                        )
-                        Text(
-                            text = "MODE: ${focusSession.mode.title.uppercase()}",
-                            color = MonoSilver,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
-                        )
-                        Text(
-                            text = if (focusSession.isDeepFocus) "STRICT LOCK" else "BALANCED",
-                            color = MonoPureWhite,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (isPowerSaveMode) {
-                            "BATTERY SAVER ACTIVE • LOW-WAKE ECO CLOCK"
-                        } else {
-                            "ECO CLOCK ACTIVE • PAUSES TICKER ON SCREEN OFF"
-                        },
-                        color = MonoMuted,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 0.6.sp,
-                        modifier = Modifier.testTag("eco_clock_status")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 22.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    OpalTimerDial(
+                        session = focusSession,
+                        size = dialSize,
+                        previewMinutes = selectedMinutes,
+                        isPowerSaveMode = isPowerSaveMode
                     )
+
+                    if (focusSession.isRunning) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(12.dp),
+                            elevated = true,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceAround,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${focusProgress.currentIntensity.displayName} Depth",
+                                    color = AccentTeal,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = focusSession.mode.title,
+                                    color = MonoSilver,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = if (focusSession.isDeepFocus) "Strict Lock" else "Balanced",
+                                    color = MonoPureWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         // Strategy & Configuration Card when idle
         if (!focusSession.isRunning) {
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            OpalStaggeredReveal(index = 2) {
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    // Focus Mode Selector
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "SESSION MODE",
-                            color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Focus Mode Selector
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Session mode",
+                                color = MonoMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                        val modeRows = remember { SessionMode.values().toList().chunked(2) }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            modeRows.forEach { rowModes ->
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    rowModes.forEach { mode ->
-                                        val isSelected = selectedMode == mode
-                                        Surface(
-                                            color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(
-                                                0.9.dp,
-                                                if (isSelected) AccentTeal else MonoBorderHairline
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .clickable { selectedMode = mode }
-                                                .testTag("session_mode_${mode.name.lowercase()}")
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                                modifier = Modifier.padding(horizontal = 10.dp)
+                            val modeRows = remember { SessionMode.values().toList().chunked(2) }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                modeRows.forEach { rowModes ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        rowModes.forEach { mode ->
+                                            val isSelected = selectedMode == mode
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                                        selectedMode = mode
+                                                    }
+                                                    .background(
+                                                        color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .border(
+                                                        width = if (isSelected) 1.dp else 0.7.dp,
+                                                        brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .testTag("session_mode_${mode.name.lowercase()}")
                                             ) {
                                                 Text(
                                                     text = mode.title,
@@ -337,57 +334,115 @@ fun TimerTab(
                                 }
                             }
                         }
-                    }
 
-                    HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
+                        HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
 
-                    // Focus Intensity Selector
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "FOCUS INTENSITY",
-                            color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        // Focus Intensity Selector
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Focus depth",
+                                color = MonoMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            FocusIntensity.values().forEach { intensity ->
-                                val isSelected = focusProgress.currentIntensity == intensity
-                                Surface(
-                                    color = if (isSelected) AccentTeal else MonoSurfaceElevated,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        0.8.dp,
-                                        if (isSelected) AccentTeal else MonoBorderHairline
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clickable { onSetFocusIntensity(intensity) }
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                FocusIntensity.values().forEach { intensity ->
+                                    val isSelected = focusProgress.currentIntensity == intensity
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                                onSetFocusIntensity(intensity)
+                                            }
+                                            .background(
+                                                color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            .border(
+                                                width = if (isSelected) 1.dp else 0.75.dp,
+                                                brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(vertical = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = intensity.displayName,
+                                                color = if (isSelected) AccentTeal else MonoPureWhite,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans
+                                            )
+                                            Text(
+                                                text = intensity.code,
+                                                color = if (isSelected) AccentTeal.copy(alpha = 0.8f) else MonoMuted,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = PrecisionMono
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
+
+                        // Duration Presets
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Duration",
+                                color = MonoMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                presetDurations.forEach { minutes ->
+                                    val isSelected = selectedMinutes == minutes
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                                selectedMinutes = minutes
+                                            }
+                                            .background(
+                                                brush = if (isSelected) {
+                                                    Brush.horizontalGradient(listOf(MonoPureWhite, MonoOffWhite))
+                                                } else {
+                                                    Brush.horizontalGradient(listOf(MonoSurfaceElevated, MonoSurfaceElevated))
+                                                },
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            .border(
+                                                0.8.dp,
+                                                if (isSelected) MonoPureWhite else MonoBorderHairline,
+                                                RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = intensity.displayName,
-                                            color = if (isSelected) MonoPureBlack else MonoPureWhite,
+                                            text = "${minutes}m",
+                                            color = if (isSelected) MonoPureBlack else MonoSilver,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = EditorialSans
-                                        )
-                                        Text(
-                                            text = intensity.code,
-                                            color = if (isSelected) MonoPureBlack.copy(alpha = 0.72f) else MonoMuted,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
                                             fontFamily = PrecisionMono
                                         )
                                     }
@@ -395,435 +450,385 @@ fun TimerTab(
                             }
                         }
                     }
+                }
+            }
 
-                    HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
-
-                    // Duration Presets
-                    Column(modifier = Modifier.fillMaxWidth()) {
+            // Unified Guardrails Card (Lockdown + Auto-Unlock Exceptions + Strict Curfew)
+            OpalStaggeredReveal(index = 3) {
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    highlighted = isLockdownMode,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Text(
-                            text = "SESSION DURATION",
+                            text = "Guardrails",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
 
+                        // Phone Lockdown Mode Toggle
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            presetDurations.forEach { minutes ->
-                                val isSelected = selectedMinutes == minutes
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
+                                        .size(34.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) MonoPureWhite else MonoSurfaceElevated)
-                                        .border(
-                                            0.8.dp,
-                                            if (isSelected) MonoPureWhite else MonoBorderHairline,
-                                            RoundedCornerShape(10.dp)
-                                        )
-                                        .clickable { selectedMinutes = minutes },
-                                    contentAlignment = Alignment.Center
+                                        .background(if (isLockdownMode) AccentTealSoft else MonoSurfaceElevated)
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhonelinkLock,
+                                        contentDescription = "Phone Lockdown Mode",
+                                        tint = if (isLockdownMode) AccentTeal else MonoMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
                                     Text(
-                                        text = "${minutes}m",
-                                        color = if (isSelected) MonoPureBlack else MonoSilver,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                                        fontFamily = PrecisionMono
+                                        text = "Phone Lockdown",
+                                        color = MonoPureWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = EditorialSans
+                                    )
+                                    Text(
+                                        text = if (isLockdownMode) {
+                                            "Full-screen lock until countdown ends"
+                                        } else {
+                                            "Block selected apps without full-screen lock"
+                                        },
+                                        color = MonoMuted,
+                                        fontSize = 11.sp,
+                                        fontFamily = EditorialSans,
+                                        lineHeight = 15.sp
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-            }
 
-            // Phone Lockdown Mode Toggle
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(
-                    0.8.dp,
-                    if (isLockdownMode) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isLockdownMode) AccentTealSoft else MonoSurfaceElevated)
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Switch(
+                                checked = isLockdownMode,
+                                onCheckedChange = { isLockdownMode = it },
+                                modifier = Modifier.testTag("lockdown_mode_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MonoPureBlack,
+                                    checkedTrackColor = AccentTeal,
+                                    uncheckedThumbColor = MonoSilver,
+                                    uncheckedTrackColor = MonoSurfaceHighlight,
+                                    uncheckedBorderColor = MonoBorderStrong
+                                )
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isLockdownMode,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PhonelinkLock,
-                                contentDescription = "Phone Lockdown Mode",
-                                tint = if (isLockdownMode) AccentTeal else MonoMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Phone Lockdown Mode",
-                                color = MonoPureWhite,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = EditorialSans
-                            )
-                            Text(
-                                text = if (isLockdownMode) {
-                                    "Locks phone until 00:00; shows remaining time on screen wake"
-                                } else {
-                                    "Standard session shield without full-screen device lock"
-                                },
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontFamily = EditorialSans,
-                                lineHeight = 15.sp
-                            )
-                        }
-                    }
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                                // Unlock on Incoming Call Toggle
+                                Column {
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Call,
+                                                contentDescription = "Unlock on Incoming Call",
+                                                tint = if (releaseLockdownOnCall) AccentTeal else MonoMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Unlock on Incoming Call",
+                                                    color = MonoPureWhite,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = EditorialSans
+                                                )
+                                                Text(
+                                                    text = if (releaseLockdownOnCall) {
+                                                        "Pauses lockdown on calls; timer keeps running"
+                                                    } else {
+                                                        "Stay locked down during phone calls"
+                                                    },
+                                                    color = MonoMuted,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = EditorialSans,
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
+                                        }
 
-                    Switch(
-                        checked = isLockdownMode,
-                        onCheckedChange = { isLockdownMode = it },
-                        modifier = Modifier.testTag("lockdown_mode_switch"),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MonoPureBlack,
-                            checkedTrackColor = AccentTeal,
-                            uncheckedThumbColor = MonoSilver,
-                            uncheckedTrackColor = MonoSurfaceHighlight,
-                            uncheckedBorderColor = MonoBorderStrong
-                        )
-                    )
-                }
-            }
+                                        Spacer(modifier = Modifier.width(8.dp))
 
-            AnimatedVisibility(
-                visible = isLockdownMode,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Unlock on Incoming Call Toggle
-                    Surface(
-                        color = MonoSurface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (releaseLockdownOnCall) MonoBorderStrong else MonoBorderHairline
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Call,
-                                        contentDescription = "Unlock on Incoming Call",
-                                        tint = if (releaseLockdownOnCall) AccentTeal else MonoMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = "Unlock on Incoming Call",
-                                            color = MonoPureWhite,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = EditorialSans
-                                        )
-                                        Text(
-                                            text = if (releaseLockdownOnCall) {
-                                                "Pauses lockdown when a call arrives; focus timer keeps running"
-                                            } else {
-                                                "Stay locked down even when receiving phone calls"
+                                        Switch(
+                                            checked = releaseLockdownOnCall,
+                                            onCheckedChange = { checked ->
+                                                releaseLockdownOnCall = checked
+                                                if (checked && !permissionsStatus.hasPhoneStatePermission) {
+                                                    phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                                }
                                             },
-                                            color = MonoMuted,
-                                            fontSize = 11.sp,
-                                            fontFamily = EditorialSans,
-                                            lineHeight = 15.sp
+                                            modifier = Modifier.testTag("unlock_on_call_switch"),
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = MonoPureBlack,
+                                                checkedTrackColor = AccentTeal,
+                                                uncheckedThumbColor = MonoSilver,
+                                                uncheckedTrackColor = MonoSurfaceHighlight,
+                                                uncheckedBorderColor = MonoBorderStrong
+                                            )
                                         )
+                                    }
+
+                                    if (releaseLockdownOnCall && !permissionsStatus.hasPhoneStatePermission) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Surface(
+                                            color = AccentAmberSoft,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                    phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                                }
+                                                .testTag("grant_phone_state_button")
+                                        ) {
+                                            Text(
+                                                text = "Grant call permission for instant call detection",
+                                                color = AccentAmber,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = EditorialSans,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                            )
+                                        }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
 
-                                Switch(
-                                    checked = releaseLockdownOnCall,
-                                    onCheckedChange = { checked ->
-                                        releaseLockdownOnCall = checked
-                                        if (checked && !permissionsStatus.hasPhoneStatePermission) {
-                                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                // Unlock on WhatsApp Notification Toggle
+                                Column {
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.NotificationsActive,
+                                                contentDescription = "Unlock on WhatsApp notification",
+                                                tint = if (releaseLockdownOnWhatsApp) AccentTeal else MonoMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Unlock on WhatsApp Message",
+                                                    color = MonoPureWhite,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = EditorialSans
+                                                )
+                                                Text(
+                                                    text = if (releaseLockdownOnWhatsApp) {
+                                                        "Releases lockdown when a message arrives"
+                                                    } else {
+                                                        "Ignore WhatsApp notifications while locked"
+                                                    },
+                                                    color = MonoMuted,
+                                                    fontSize = 11.sp,
+                                                    fontFamily = EditorialSans,
+                                                    lineHeight = 15.sp
+                                                )
+                                            }
                                         }
-                                    },
-                                    modifier = Modifier.testTag("unlock_on_call_switch"),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = MonoPureBlack,
-                                        checkedTrackColor = AccentTeal,
-                                        uncheckedThumbColor = MonoSilver,
-                                        uncheckedTrackColor = MonoSurfaceHighlight,
-                                        uncheckedBorderColor = MonoBorderStrong
-                                    )
-                                )
-                            }
 
-                            if (releaseLockdownOnCall && !permissionsStatus.hasPhoneStatePermission) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Surface(
-                                    color = AccentAmberSoft,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Switch(
+                                            checked = releaseLockdownOnWhatsApp,
+                                            onCheckedChange = { checked ->
+                                                releaseLockdownOnWhatsApp = checked
+                                                if (checked && !permissionsStatus.hasNotificationListenerPermission) {
+                                                    try {
+                                                        context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("unlock_on_whatsapp_switch"),
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = MonoPureBlack,
+                                                checkedTrackColor = AccentTeal,
+                                                uncheckedThumbColor = MonoSilver,
+                                                uncheckedTrackColor = MonoSurfaceHighlight,
+                                                uncheckedBorderColor = MonoBorderStrong
+                                            )
+                                        )
+                                    }
+
+                                    if (releaseLockdownOnWhatsApp && !permissionsStatus.hasNotificationListenerPermission) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Surface(
+                                            color = AccentAmberSoft,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                    try {
+                                                        context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                                .testTag("grant_notification_listener_button")
+                                        ) {
+                                            Text(
+                                                text = "Enable notification access for WhatsApp auto-unlock",
+                                                color = AccentAmber,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = EditorialSans,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                            )
                                         }
-                                        .testTag("grant_phone_state_button")
-                                ) {
-                                    Text(
-                                        text = "TAP TO GRANT CALL DETECTION PERMISSION (OR AUDIO FALLBACK ACTIVE)",
-                                        color = AccentAmber,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Unlock on WhatsApp Notification Toggle
-                    Surface(
-                        color = MonoSurface,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (releaseLockdownOnWhatsApp) MonoBorderStrong else MonoBorderHairline
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
+
+                        // Strict Curfew Toggle
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsActive,
-                                        contentDescription = "Unlock on WhatsApp notification",
-                                        tint = if (releaseLockdownOnWhatsApp) AccentTeal else MonoMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = "Unlock on WhatsApp Message",
-                                            color = MonoPureWhite,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = EditorialSans
-                                        )
-                                        Text(
-                                            text = if (releaseLockdownOnWhatsApp) {
-                                                "Releases lockdown when a WhatsApp notification arrives"
-                                            } else {
-                                                "Ignore WhatsApp notifications while locked down"
-                                            },
-                                            color = MonoMuted,
-                                            fontSize = 11.sp,
-                                            fontFamily = EditorialSans,
-                                            lineHeight = 15.sp
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Switch(
-                                    checked = releaseLockdownOnWhatsApp,
-                                    onCheckedChange = { checked ->
-                                        releaseLockdownOnWhatsApp = checked
-                                        if (checked && !permissionsStatus.hasNotificationListenerPermission) {
-                                            try {
-                                                context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
-                                            } catch (_: Exception) {
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("unlock_on_whatsapp_switch"),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = MonoPureBlack,
-                                        checkedTrackColor = AccentTeal,
-                                        uncheckedThumbColor = MonoSilver,
-                                        uncheckedTrackColor = MonoSurfaceHighlight,
-                                        uncheckedBorderColor = MonoBorderStrong
-                                    )
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Strict Lock",
+                                    tint = if (isDeepFocus) AccentTeal else MonoMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                            }
-
-                            if (releaseLockdownOnWhatsApp && !permissionsStatus.hasNotificationListenerPermission) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Surface(
-                                    color = AccentAmberSoft,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            try {
-                                                context.startActivity(OreoCompat.getNotificationListenerSettingsIntent())
-                                            } catch (_: Exception) {
-                                            }
-                                        }
-                                        .testTag("grant_notification_listener_button")
-                                ) {
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
                                     Text(
-                                        text = "TAP TO ENABLE NOTIFICATION ACCESS FOR WHATSAPP AUTO-UNLOCK",
-                                        color = AccentAmber,
-                                        fontSize = 9.sp,
+                                        text = "Strict Curfew",
+                                        color = MonoPureWhite,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        fontFamily = EditorialSans
+                                    )
+                                    Text(
+                                        text = if (isDeepFocus) {
+                                            "No early exit until timer finishes"
+                                        } else {
+                                            "Hold for 3s to exit early"
+                                        },
+                                        color = MonoMuted,
+                                        fontSize = 11.sp,
+                                        fontFamily = EditorialSans,
+                                        lineHeight = 15.sp
                                     )
                                 }
                             }
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Switch(
+                                checked = isDeepFocus,
+                                onCheckedChange = { isDeepFocus = it },
+                                modifier = Modifier.testTag("strict_curfew_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MonoPureBlack,
+                                    checkedTrackColor = AccentTeal,
+                                    uncheckedThumbColor = MonoSilver,
+                                    uncheckedTrackColor = MonoSurfaceHighlight,
+                                    uncheckedBorderColor = MonoBorderStrong
+                                )
+                            )
                         }
                     }
                 }
             }
 
-            // Strict Curfew Toggle
-            Surface(
-                color = MonoSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(0.8.dp, MonoBorderHairline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // Primary Ivory Start CTA with tactile spring press
+            OpalStaggeredReveal(index = 4) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .opalSpringClickable(shape = RoundedCornerShape(18.dp)) {
+                            onStartSession(
+                                selectedMinutes,
+                                selectedMode,
+                                isDeepFocus,
+                                isLockdownMode,
+                                releaseLockdownOnCall,
+                                releaseLockdownOnWhatsApp
+                            )
+                        }
+                        .background(MonoPureWhite, RoundedCornerShape(18.dp))
+                        .testTag("start_focus_session_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Strict Lock",
-                            tint = if (isDeepFocus) AccentTeal else MonoMuted,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = "Start",
+                            tint = MonoPureBlack,
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "Strict Curfew Lock",
-                                color = MonoPureWhite,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = EditorialSans
-                            )
-                            Text(
-                                text = if (isDeepFocus) {
-                                    "Zero emergency exit until 00:00"
-                                } else {
-                                    "Balanced mode; 3s hold emergency exit"
-                                },
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontFamily = EditorialSans,
-                                lineHeight = 15.sp
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isLockdownMode) {
+                                "Start ${selectedMinutes}m Lockdown"
+                            } else {
+                                "Start ${selectedMinutes}m Focus"
+                            },
+                            color = MonoPureBlack,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
+                        )
                     }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Switch(
-                        checked = isDeepFocus,
-                        onCheckedChange = { isDeepFocus = it },
-                        modifier = Modifier.testTag("strict_curfew_switch"),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MonoPureBlack,
-                            checkedTrackColor = AccentTeal,
-                            uncheckedThumbColor = MonoSilver,
-                            uncheckedTrackColor = MonoSurfaceHighlight,
-                            uncheckedBorderColor = MonoBorderStrong
-                        )
-                    )
                 }
-            }
-
-            // Primary Start CTA
-            Button(
-                onClick = {
-                    onStartSession(
-                        selectedMinutes,
-                        selectedMode,
-                        isDeepFocus,
-                        isLockdownMode,
-                        releaseLockdownOnCall,
-                        releaseLockdownOnWhatsApp
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentTeal,
-                    contentColor = MonoPureBlack
-                ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("start_focus_session_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Start",
-                    tint = MonoPureBlack,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isLockdownMode) {
-                        "LOCK PHONE & START (${selectedMinutes} MIN)"
-                    } else {
-                        "START FOCUS SESSION (${selectedMinutes} MIN)"
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
-                )
             }
         } else {
             // In-Session Controls (Pause / Resume / End)
@@ -835,10 +840,10 @@ fun TimerTab(
                     Button(
                         onClick = onResumeSession,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentTeal,
+                            containerColor = MonoPureWhite,
                             contentColor = MonoPureBlack
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -970,10 +975,10 @@ fun TimerTab(
                 Button(
                     onClick = onReEnableLockdown,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentTeal,
+                        containerColor = MonoPureWhite,
                         contentColor = MonoPureBlack
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -997,10 +1002,10 @@ fun TimerTab(
                 Button(
                     onClick = onEnterLockdown,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentTeal,
+                        containerColor = MonoPureWhite,
                         contentColor = MonoPureBlack
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)

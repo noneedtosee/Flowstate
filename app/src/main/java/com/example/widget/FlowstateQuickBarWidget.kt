@@ -61,9 +61,9 @@ class FlowstateQuickBarWidget : GlanceAppWidget() {
     }
 }
 
-private val StripPureBlack = Color(0xFF030406)
-private val StripPureWhite = Color(0xFFF5F7FA)
-private val StripSilver = Color(0xFFA7B1C3)
+private val StripPureBlack = Color(0xFF04060B)
+private val StripPureWhite = Color(0xFFF6F9FF)
+private val StripSilver = Color(0xFF9EAAC0)
 private val StripIceBlue = Color(0xFF7DD3FC)
 private val StripAmber = Color(0xFFF5B971)
 private val StripCoral = Color(0xFFF27D72)

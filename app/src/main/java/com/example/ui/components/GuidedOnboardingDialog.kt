@@ -56,13 +56,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppItem
 import com.example.ui.theme.AccentTeal
-import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -123,24 +122,16 @@ fun GuidedOnboardingDialog(
                 .testTag("guided_onboarding_dialog")
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                AccentTealSoft.copy(alpha = 0.24f),
-                                MonoPureBlack,
-                                MonoPureBlack
-                            )
-                        )
-                    )
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
             ) {
+                OpalAuroraBackdrop(isSessionActive = true)
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
                         .widthIn(max = 600.dp)
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.SpaceBetween
@@ -166,14 +157,14 @@ fun GuidedOnboardingDialog(
                                     repeat(totalSteps) { idx ->
                                         Box(
                                             modifier = Modifier
-                                                .width(if (idx == stepIndex) 22.dp else 8.dp)
+                                                .width(if (idx == stepIndex) 24.dp else 8.dp)
                                                 .height(6.dp)
                                                 .clip(CircleShape)
                                                 .background(
                                                     when {
-                                                        idx == stepIndex -> AccentTeal
-                                                        idx < stepIndex -> MonoPureWhite
-                                                        else -> MonoSurfaceHighlight
+                                                        idx == stepIndex -> MonoPureWhite
+                                                        idx < stepIndex -> AccentTeal
+                                                        else -> OpalGlassCardElevated
                                                     }
                                                 )
                                         )
@@ -185,7 +176,7 @@ fun GuidedOnboardingDialog(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable { onSkipOnboarding() }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                                     .testTag("onboarding_skip_button")
@@ -206,8 +197,8 @@ fun GuidedOnboardingDialog(
                                 .fillMaxWidth()
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp)),
-                            color = AccentTeal,
-                            trackColor = MonoSurfaceHighlight
+                            color = MonoPureWhite,
+                            trackColor = OpalGlassCardElevated
                         )
                     }
 
@@ -255,8 +246,12 @@ fun GuidedOnboardingDialog(
                         if (stepIndex > 0) {
                             OutlinedButton(
                                 onClick = { stepIndex -= 1 },
-                                border = BorderStroke(1.dp, MonoBorderStrong),
-                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.9.dp, MonoBorderStrong),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = OpalGlassCardElevated,
+                                    contentColor = MonoSilver
+                                ),
+                                shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(50.dp)
@@ -272,7 +267,7 @@ fun GuidedOnboardingDialog(
                             }
                         }
 
-                        Button(
+                        OpalPrimaryPillButton(
                             onClick = {
                                 if (stepIndex < totalSteps - 1) {
                                     stepIndex += 1
@@ -280,11 +275,7 @@ fun GuidedOnboardingDialog(
                                     onCompleteOnboarding(selectedWeeklyMinutes)
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (stepIndex == totalSteps - 1) AccentTeal else MonoPureWhite,
-                                contentColor = MonoPureBlack
-                            ),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
                                 .weight(if (stepIndex > 0) 1.6f else 1f)
                                 .height(50.dp)
@@ -296,6 +287,7 @@ fun GuidedOnboardingDialog(
                                     totalSteps - 1 -> "Finish & Start"
                                     else -> "Continue"
                                 },
+                                color = MonoPureBlack,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = EditorialSans

@@ -80,9 +80,9 @@ class FlowstateFocusWidget : GlanceAppWidget() {
     }
 }
 
-private val WidgetPureBlack = Color(0xFF030406)
-private val WidgetPureWhite = Color(0xFFF5F7FA)
-private val WidgetSilver = Color(0xFFA7B1C3)
+private val WidgetPureBlack = Color(0xFF04060B)
+private val WidgetPureWhite = Color(0xFFF6F9FF)
+private val WidgetSilver = Color(0xFF9EAAC0)
 private val WidgetIceBlue = Color(0xFF7DD3FC)
 private val WidgetAmber = Color(0xFFF5B971)
 private val WidgetCoral = Color(0xFFF27D72)

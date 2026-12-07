@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -61,9 +62,13 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalPrismVerticalBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import kotlin.math.ceil
 
@@ -104,10 +109,8 @@ fun WeeklyFocusBarChartCard(
     }
     val yAxisMidMinutes = yAxisMaxMinutes / 2
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = modifier
             .fillMaxWidth()
             .testTag("weekly_focus_bar_chart_card")
@@ -220,13 +223,10 @@ fun WeeklyFocusBarChartCard(
 
             if (selectedDay != null) {
                 val goalMet = selectedDay.totalSeconds >= dailyGoalMinutes * 60
-                Surface(
-                    color = MonoSurfaceElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (goalMet) AccentTeal.copy(alpha = 0.65f) else MonoBorderHairline
-                    ),
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    elevated = true,
+                    highlighted = goalMet,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("weekly_chart_selected_tooltip")
@@ -260,7 +260,7 @@ fun WeeklyFocusBarChartCard(
                         ) {
                             Text(
                                 text = formatSummaryMinutes(selectedDay.totalSeconds),
-                                color = if (goalMet) AccentTeal else MonoPureWhite,
+                                color = if (goalMet) OpalMint else MonoPureWhite,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = PrecisionMono
@@ -388,18 +388,35 @@ fun WeeklyFocusBarChartCard(
                             val isSelected = idx == safeSelectedIndex
                             val isGoalMet = day.totalSeconds >= goalSeconds
 
-                            val barColor = when {
-                                day.totalSeconds <= 0 -> if (isSelected) MonoDim else MonoSurfaceHighlight
-                                isSelected || isGoalMet -> AccentTeal
-                                else -> MonoSilver
+                            if (isSelected && day.totalSeconds > 0) {
+                                drawRoundRect(
+                                    color = AccentTeal.copy(alpha = 0.22f),
+                                    topLeft = Offset(barLeft - 3.dp.toPx(), barTop - 3.dp.toPx()),
+                                    size = Size(barWidth + 6.dp.toPx(), barHeight + 3.dp.toPx()),
+                                    cornerRadius = cornerRadius
+                                )
                             }
 
-                            drawRoundRect(
-                                color = barColor,
-                                topLeft = Offset(barLeft, barTop),
-                                size = Size(barWidth, barHeight),
-                                cornerRadius = cornerRadius
-                            )
+                            if (day.totalSeconds > 0 && (isSelected || isGoalMet)) {
+                                drawRoundRect(
+                                    brush = OpalPrismVerticalBrush,
+                                    topLeft = Offset(barLeft, barTop),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = cornerRadius
+                                )
+                            } else {
+                                val barColor = if (day.totalSeconds <= 0) {
+                                    if (isSelected) MonoDim else MonoSurfaceHighlight
+                                } else {
+                                    MonoSilver.copy(alpha = 0.72f)
+                                }
+                                drawRoundRect(
+                                    color = barColor,
+                                    topLeft = Offset(barLeft, barTop),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = cornerRadius
+                                )
+                            }
 
                             if (isSelected) {
                                 drawRoundRect(
@@ -423,7 +440,7 @@ fun WeeklyFocusBarChartCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clickable {
+                                    .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
                                         selectedIndex = idx
                                         onSelectDateKey?.invoke(day.dateKey)
                                     }
@@ -450,8 +467,10 @@ fun WeeklyFocusBarChartCard(
                                     modifier = Modifier
                                         .height(22.dp)
                                         .padding(horizontal = 2.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isSelected) AccentTeal else MonoSurface.copy(alpha = 0f))
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(
+                                            color = if (isSelected) MonoPureWhite else Color.Transparent
+                                        )
                                         .padding(horizontal = 4.dp)
                                 ) {
                                     Text(
@@ -487,12 +506,12 @@ private fun WeeklyChartMetricPill(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (highlighted) AccentTealSoft else MonoSurfaceElevated)
             .border(
-                0.6.dp,
-                if (highlighted) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline,
-                RoundedCornerShape(10.dp)
+                0.7.dp,
+                if (highlighted) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {

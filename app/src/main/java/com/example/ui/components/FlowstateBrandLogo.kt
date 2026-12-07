@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -40,55 +40,47 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.MonoPureWhite
+import com.example.ui.theme.OpalViolet
 import kotlin.math.PI
 import kotlin.math.sin
 
 @Composable
 fun FlowstateBreathingBrandLogo(
     isSessionActive: Boolean,
+    isPowerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "flowstate_breathing_logo")
-
-    // Calm, clearly perceptible inhale / exhale cadence (~2.8s inhale, ~2.8s exhale)
-    val breathPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breath_phase"
-    )
-
-    // Continuous calm wave drift inside the wave-shield mark
-    val wavePhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
-
-    // Rhythmic scale and opacity animation for the Ice Sky Blue wave-shield emblem
-    val shieldScale = 0.86f + (0.30f * breathPhase)
-    val shieldOpacity = 0.48f + (0.52f * breathPhase)
-
-    // Coordinated subtle breathing response on the wordmark lockup
-    val lockupScale = 0.985f + (0.025f * breathPhase)
-    val auraAlpha = (if (isSessionActive) 0.28f else 0.16f) +
-        ((if (isSessionActive) 0.36f else 0.28f) * breathPhase)
-    val trackingSp = (0.25f + (0.55f * breathPhase)).sp
-    val wordmarkGlowAlpha = (if (isSessionActive) 0.30f else 0.18f) + (0.38f * breathPhase)
-    val stateAlpha = 0.72f + (0.28f * breathPhase)
-    val flowAlpha = 0.88f + (0.12f * breathPhase)
+    val breathState: State<Float>?
+    val waveState: State<Float>?
+    if (!isPowerSaveMode) {
+        val transition = rememberInfiniteTransition(label = "flowstate_breathing_logo")
+        breathState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "breath_phase"
+        )
+        waveState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "wave_phase"
+        )
+    } else {
+        breathState = null
+        waveState = null
+    }
 
     val brandText = buildAnnotatedString {
         withStyle(
             SpanStyle(
-                color = MonoPureWhite.copy(alpha = flowAlpha),
+                color = MonoPureWhite,
                 fontWeight = FontWeight.ExtraBold
             )
         ) {
@@ -96,7 +88,7 @@ fun FlowstateBreathingBrandLogo(
         }
         withStyle(
             SpanStyle(
-                color = AccentTeal.copy(alpha = stateAlpha),
+                color = AccentTeal,
                 fontWeight = FontWeight.Medium
             )
         ) {
@@ -111,13 +103,14 @@ fun FlowstateBreathingBrandLogo(
                 contentDescription = "Flowstate"
             }
             .drawBehind {
-                // Soft ambient Ice Sky Blue mist behind the entire lockup
-                val auraRadius = (size.maxDimension * (0.55f + 0.20f * breathPhase)).coerceAtLeast(1f)
+                val breathPhase = breathState?.value ?: 0.45f
+                val auraAlpha = (if (isSessionActive) 0.24f else 0.14f) + (0.18f * breathPhase)
+                val auraRadius = (size.maxDimension * (0.55f + 0.16f * breathPhase)).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            AccentTeal.copy(alpha = auraAlpha * 0.58f),
-                            AccentTeal.copy(alpha = auraAlpha * 0.16f),
+                            AccentTeal.copy(alpha = auraAlpha * 0.55f),
+                            OpalViolet.copy(alpha = auraAlpha * 0.22f),
                             Color.Transparent
                         ),
                         center = center,
@@ -128,8 +121,10 @@ fun FlowstateBreathingBrandLogo(
                 )
             }
             .graphicsLayer {
-                scaleX = lockupScale
-                scaleY = lockupScale
+                val breathPhase = breathState?.value ?: 0.45f
+                val s = 0.99f + (0.018f * breathPhase)
+                scaleX = s
+                scaleY = s
             }
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
@@ -137,26 +132,28 @@ fun FlowstateBreathingBrandLogo(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Rhythmic Breathing Ice Sky Blue Wave-Shield Element
             Canvas(
                 modifier = Modifier
-                    .size(26.dp)
+                    .size(24.dp)
                     .graphicsLayer {
+                        val breathPhase = breathState?.value ?: 0.45f
+                        val shieldScale = 0.90f + (0.18f * breathPhase)
                         scaleX = shieldScale
                         scaleY = shieldScale
-                        alpha = shieldOpacity
+                        alpha = 0.68f + (0.32f * breathPhase)
                     }
             ) {
+                val breathPhase = breathState?.value ?: 0.45f
+                val wavePhase = waveState?.value ?: 0f
                 val w = size.width
                 val h = size.height
                 val centerPt = Offset(w / 2f, h / 2f)
 
-                // Concentric Ice Sky Blue breathing aura + subtle outer ring
-                val haloRadius = (w * (0.48f + 0.14f * breathPhase)).coerceAtLeast(1f)
+                val haloRadius = (w * (0.48f + 0.12f * breathPhase)).coerceAtLeast(1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            AccentTeal.copy(alpha = 0.42f * breathPhase + 0.14f),
+                            AccentTeal.copy(alpha = 0.34f * breathPhase + 0.12f),
                             Color.Transparent
                         ),
                         center = centerPt,
@@ -165,14 +162,7 @@ fun FlowstateBreathingBrandLogo(
                     radius = haloRadius,
                     center = centerPt
                 )
-                drawCircle(
-                    color = AccentTeal.copy(alpha = 0.14f + 0.28f * breathPhase),
-                    radius = w * (0.42f + 0.06f * breathPhase),
-                    center = centerPt,
-                    style = Stroke(width = 0.9.dp.toPx())
-                )
 
-                // Minimal shield contour
                 val shieldPath = Path().apply {
                     moveTo(w * 0.50f, h * 0.12f)
                     cubicTo(
@@ -200,29 +190,26 @@ fun FlowstateBreathingBrandLogo(
                     close()
                 }
 
-                // Translucent Ice Sky Blue shield fill that breathes in opacity
                 drawPath(
                     path = shieldPath,
-                    color = AccentTeal.copy(alpha = 0.12f + (0.22f * breathPhase))
+                    color = AccentTeal.copy(alpha = 0.10f + (0.18f * breathPhase))
                 )
 
-                // Crisp Ice Sky Blue shield outline
                 drawPath(
                     path = shieldPath,
                     color = AccentTeal,
                     style = Stroke(
-                        width = (1.6.dp.toPx() + 0.4.dp.toPx() * breathPhase),
+                        width = 1.5.dp.toPx(),
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round
                     )
                 )
 
-                // Flowing calm sine wave inside the shield
-                val waveAmplitude = h * (0.068f + 0.045f * breathPhase)
+                val waveAmplitude = h * (0.068f + 0.040f * breathPhase)
                 val waveStartX = w * 0.27f
                 val waveEndX = w * 0.73f
                 val waveCenterY = h * 0.50f
-                val steps = 18
+                val steps = 16
                 val wavePath = Path().apply {
                     for (i in 0..steps) {
                         val t = i.toFloat() / steps.toFloat()
@@ -237,24 +224,23 @@ fun FlowstateBreathingBrandLogo(
                     path = wavePath,
                     color = MonoPureWhite,
                     style = Stroke(
-                        width = 1.65.dp.toPx(),
+                        width = 1.55.dp.toPx(),
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round
                     )
                 )
             }
 
-            // Breathing Split-Tone Syne Wordmark
             Text(
                 text = brandText,
                 style = TextStyle(
                     fontFamily = BrandDisplay,
-                    fontSize = 23.sp,
-                    letterSpacing = trackingSp,
+                    fontSize = 21.sp,
+                    letterSpacing = 0.35.sp,
                     shadow = Shadow(
-                        color = AccentTeal.copy(alpha = wordmarkGlowAlpha),
+                        color = AccentTeal.copy(alpha = if (isSessionActive) 0.36f else 0.22f),
                         offset = Offset.Zero,
-                        blurRadius = 10f + (14f * breathPhase)
+                        blurRadius = 12f
                     )
                 ),
                 maxLines = 1

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,9 +47,10 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -57,6 +60,10 @@ fun DailyFocusGoalCard(
 ) {
     val progress = focusProgress.dailyGoalProgress
     val isGoalReached = focusProgress.isDailyGoalReached
+    val animatedPoints = rememberAnimatedIntCount(
+        target = focusProgress.pointsEarnedToday,
+        label = "daily_goal_points"
+    )
 
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
@@ -64,13 +71,9 @@ fun DailyFocusGoalCard(
         label = "daily_goal_progress"
     )
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(
-            width = 0.8.dp,
-            color = if (isGoalReached) AccentTeal.copy(alpha = 0.55f) else MonoBorderHairline
-        ),
+        highlighted = isGoalReached,
         modifier = modifier
             .fillMaxWidth()
             .testTag("daily_focus_goal_card")
@@ -86,7 +89,7 @@ fun DailyFocusGoalCard(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (isGoalReached) AccentTeal else MonoSilver)
+                            .background(if (isGoalReached) OpalMint else MonoSilver)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -98,17 +101,21 @@ fun DailyFocusGoalCard(
                     )
                 }
 
-                Surface(
-                    color = if (isGoalReached) AccentTeal else MonoSurfaceElevated,
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (isGoalReached) AccentTeal else MonoBorderHairline
-                    )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            color = if (isGoalReached) AccentTealSoft else MonoSurfaceElevated
+                        )
+                        .border(
+                            0.8.dp,
+                            if (isGoalReached) OpalMint.copy(alpha = 0.55f) else MonoBorderHairline,
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
                     Text(
                         text = if (isGoalReached) "TARGET ACHIEVED" else "${(progress * 100).toInt()}% COMPLETE",
-                        color = if (isGoalReached) MonoPureBlack else MonoOffWhite,
+                        color = if (isGoalReached) OpalMint else MonoOffWhite,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
@@ -126,7 +133,7 @@ fun DailyFocusGoalCard(
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = "${focusProgress.pointsEarnedToday}",
+                        text = "$animatedPoints",
                         color = MonoPureWhite,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Black,
@@ -145,7 +152,7 @@ fun DailyFocusGoalCard(
                 Text(
                     text = if (isGoalReached) "Daily target reached"
                     else "${(focusProgress.dailyGoalPoints - focusProgress.pointsEarnedToday).coerceAtLeast(0)} pts remaining",
-                    color = if (isGoalReached) AccentTeal else MonoMuted,
+                    color = if (isGoalReached) OpalMint else MonoMuted,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     fontFamily = EditorialSans
@@ -166,11 +173,7 @@ fun DailyFocusGoalCard(
                         .fillMaxWidth(animatedProgress)
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(AccentTeal.copy(alpha = 0.65f), AccentTeal)
-                            )
-                        )
+                        .background(OpalPrismLinearBrush)
                 )
             }
 
@@ -193,7 +196,7 @@ fun DailyFocusGoalCard(
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "Goal Achieved",
-                                tint = AccentTeal,
+                                tint = OpalMint,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -77,11 +79,16 @@ import com.example.model.formatSummaryMinutes
 import com.example.model.summarizeUnlockReasonCounts
 import com.example.model.todayDateKey
 import com.example.ui.components.FocusTimerHistorySection
+import com.example.ui.components.OpalFocusGemVisual
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.PerAppScreenTimeBreakdownCard
 import com.example.ui.components.StatsCalendarCard
 import com.example.ui.components.WeeklyFocusBarChartCard
 import com.example.ui.components.WeeklyScreenTimeBarChartCard
 import com.example.ui.components.WeeklyScreenTimeGoalCard
+import com.example.ui.components.opalSpringClickable
+import com.example.ui.components.rememberAnimatedIntCount
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -94,18 +101,20 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalPrismLinearBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 enum class StatsSectionFilter(val label: String) {
-    OVERVIEW("OVERVIEW"),
-    APPS("APPS"),
-    FOCUS("FOCUS"),
-    LOGS("LOGS")
+    OVERVIEW("Overview"),
+    APPS("Apps"),
+    FOCUS("Focus"),
+    LOGS("Logs")
 }
 
 @Composable
@@ -134,6 +143,9 @@ fun StatsTab(
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var calendarMonthOffset by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+
+    val animatedResisted = rememberAnimatedIntCount(temptationsResistedToday, "stats_resisted_today")
+    val animatedShieldedCount = rememberAnimatedIntCount(apps.count { it.isBlocked }, "stats_shielded_count")
 
     val averages = remember(distractingUsage, focusHistory, stats.totalScreenTimeMinutes, dailyScreenTime) {
         computeScreenTimeAverages(
@@ -202,122 +214,144 @@ fun StatsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Compact Header + Date Sort Toggle + Refresh
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "USAGE ANALYTICS",
-                    color = MonoMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Screen Time & Focus",
-                    color = MonoPureWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = EditorialSans
-                )
-            }
-
+        OpalStaggeredReveal(index = 0) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clickable { onToggleSortOrder() }
-                        .testTag("stats_date_sort_toggle")
-                ) {
-                    Surface(
-                        color = MonoSurfaceElevated,
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.8.dp, MonoBorderStrong)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SwapVert,
-                                contentDescription = "Sort date wise",
-                                tint = MonoPureWhite,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = sortOrder.label,
-                                color = MonoPureWhite,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
-                            )
-                        }
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Insights",
+                        color = MonoMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = EditorialSans
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Screen Time & Focus",
+                        color = MonoPureWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
                 }
 
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clickable { onRefreshUsage() }
-                        .testTag("stats_refresh_usage_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        color = MonoSurfaceElevated,
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.8.dp, MonoBorderHairline)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                onToggleSortOrder()
+                            }
+                            .testTag("stats_date_sort_toggle")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh usage stats",
-                            tint = AccentTeal,
-                            modifier = Modifier
-                                .padding(7.dp)
-                                .size(15.dp)
-                        )
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(10.dp),
+                            elevated = true
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapVert,
+                                    contentDescription = "Sort date wise",
+                                    tint = MonoPureWhite,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = sortOrder.label,
+                                    color = MonoPureWhite,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                onRefreshUsage()
+                            }
+                            .testTag("stats_refresh_usage_button")
+                    ) {
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(10.dp),
+                            elevated = true
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh usage stats",
+                                tint = AccentTeal,
+                                modifier = Modifier
+                                    .padding(7.dp)
+                                    .size(15.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
         // Top Sub-Tab Switcher: Overview / Apps / Focus / Logs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MonoSurfaceElevated)
-                .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            StatsSectionFilter.values().forEach { filter ->
-                val isSelected = selectedFilter == filter
-                Box(
+        OpalStaggeredReveal(index = 1) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isSelected) AccentTeal else Color.Transparent)
-                        .clickable { selectedFilter = filter }
-                        .testTag("stats_filter_${filter.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = filter.label,
-                        color = if (isSelected) MonoPureBlack else MonoSilver,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
-                    )
+                    StatsSectionFilter.values().forEach { filter ->
+                        val isSelected = selectedFilter == filter
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                    selectedFilter = filter
+                                }
+                                .background(
+                                    color = if (isSelected) OpalGlassCardElevated else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            0.85.dp,
+                                            com.example.ui.theme.OpalActiveBorderBrush,
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .testTag("stats_filter_${filter.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filter.label,
+                                color = if (isSelected) MonoPureWhite else MonoMuted,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontFamily = EditorialSans
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -326,11 +360,11 @@ fun StatsTab(
         if (selectedDateKey != todayKey) {
             Surface(
                 color = AccentTealSoft,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
+                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
                         calendarMonthOffset = 0
                         selectedDateKey = todayKey
                     }
@@ -338,7 +372,7 @@ fun StatsTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -436,8 +470,10 @@ fun StatsTab(
         AnimatedContent(
             targetState = selectedFilter,
             transitionSpec = {
-                fadeIn(animationSpec = tween(180)) togetherWith
-                    fadeOut(animationSpec = tween(130))
+                (fadeIn(animationSpec = tween(200)) + scaleIn(
+                    initialScale = 0.98f,
+                    animationSpec = tween(200)
+                )) togetherWith fadeOut(animationSpec = tween(130))
             },
             label = "stats_sub_tab_transition"
         ) { activeFilter ->
@@ -445,10 +481,8 @@ fun StatsTab(
                 when (activeFilter) {
                     StatsSectionFilter.OVERVIEW -> {
                         // Compact Screen Time & Focus Overview Card
-                        Surface(
-                            color = MonoSurface,
+                        OpalGlassSurface(
                             shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(0.8.dp, MonoBorderHairline),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("avg_screen_time_card")
@@ -460,37 +494,26 @@ fun StatsTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(AccentTealSoft)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.BarChart,
-                                                contentDescription = "Average Screen Time",
-                                                tint = AccentTeal,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
+                                        OpalFocusGemVisual(
+                                            isSessionActive = false,
+                                            size = 28.dp
+                                        )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "TOTAL SCREEN TIME & FOCUS",
-                                            color = MonoMuted,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = PrecisionMono,
-                                            letterSpacing = 1.sp
+                                            text = "Screen Time Summary",
+                                            color = MonoPureWhite,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = EditorialSans
                                         )
                                     }
 
                                     Text(
-                                        text = "${averages.totalTrackedDays.coerceAtLeast(1)}D WINDOW",
+                                        text = "${averages.totalTrackedDays.coerceAtLeast(1)}d tracked",
                                         color = MonoSilver,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = PrecisionMono
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = EditorialSans
                                     )
                                 }
 
@@ -501,16 +524,16 @@ fun StatsTab(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     StatGridTile(
-                                        label = "TODAY SCREEN TIME",
+                                        label = "Today",
                                         value = formatSummaryMinutes(averages.todayTotalScreenTimeSeconds),
-                                        subLabel = "all apps today",
+                                        subLabel = "total screen time",
                                         accent = AccentTeal,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("stats_today_total_screen_time")
                                     )
                                     StatGridTile(
-                                        label = "WEEK TOTAL",
+                                        label = "This Week",
                                         value = formatSummaryMinutes(averages.thisWeekTotalScreenTimeSeconds),
                                         subLabel = "7-day cumulative",
                                         accent = MonoPureWhite,
@@ -527,64 +550,20 @@ fun StatsTab(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     StatGridTile(
-                                        label = "AVG SCREEN TIME",
+                                        label = "Daily Average",
                                         value = formatSummaryMinutes(averages.avgDailyScreenTimeSeconds),
-                                        subLabel = "per active day",
-                                        accent = MonoPureWhite,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    StatGridTile(
-                                        label = "AVG DISTRACTING",
-                                        value = formatSummaryMinutes(averages.avgDailyDistractingSeconds),
                                         subLabel = String.format(Locale.getDefault(), "%.1f opens/day", averages.avgDailyOpens),
-                                        accent = MonoOffWhite,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    StatGridTile(
-                                        label = "TOTAL APP OPENS",
-                                        value = "${averages.totalDistractingOpens}",
-                                        subLabel = "distracting launches",
                                         accent = MonoPureWhite,
                                         modifier = Modifier.weight(1f)
                                     )
                                     StatGridTile(
-                                        label = "FOCUS TIMER",
-                                        value = "${averages.totalFocusUses} USES",
-                                        subLabel = "${formatSummaryMinutes(averages.totalFocusActualSeconds)} / ${formatSummaryMinutes(averages.totalFocusIntendedSeconds)}",
-                                        accent = AccentTeal,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    StatGridTile(
-                                        label = "RESISTED TODAY",
-                                        value = "$temptationsResistedToday",
-                                        subLabel = "$lifetimeTemptationsResisted total temptations resisted",
+                                        label = "Resisted Today",
+                                        value = "$animatedResisted",
+                                        subLabel = "$lifetimeTemptationsResisted all-time",
                                         accent = AccentTeal,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("stats_temptations_resisted_tile")
-                                    )
-                                    StatGridTile(
-                                        label = "SHIELDED APPS",
-                                        value = "${apps.count { it.isBlocked }}",
-                                        subLabel = "of ${apps.size} tracked apps",
-                                        accent = MonoPureWhite,
-                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
@@ -607,7 +586,6 @@ fun StatsTab(
                     }
 
                     StatsSectionFilter.APPS -> {
-                        // Unified Per-App Screen Time & Distracting Activity Breakdown (Top 5 + Show All)
                         PerAppScreenTimeBreakdownCard(
                             allAppDailyUsage = allAppDailyUsage,
                             apps = apps,
@@ -635,7 +613,6 @@ fun StatsTab(
                     }
 
                     StatsSectionFilter.LOGS -> {
-                        // Both Calendar & Unlock Logs start collapsed for compact scanning
                         StatsCalendarCard(
                             calendarMonth = calendarMonth,
                             selectedDateKey = selectedDateKey,
@@ -676,17 +653,16 @@ private fun StatGridTile(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(MonoSurfaceElevated)
-            .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
+            .background(OpalGlassCardElevated)
+            .border(0.7.dp, OpalSpecularBorderBrush, RoundedCornerShape(12.dp))
             .padding(horizontal = 11.dp, vertical = 9.dp)
     ) {
         Text(
             text = label,
             color = MonoMuted,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = PrecisionMono,
-            letterSpacing = 0.6.sp
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = EditorialSans
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
@@ -718,10 +694,8 @@ private fun UnlockReasonsLogCard(
         mutableStateOf(if (isCollapsible) initiallyExpanded else true)
     }
 
-    Surface(
-        color = MonoSurface,
+    OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("unlock_reasons_log_card")
@@ -761,12 +735,11 @@ private fun UnlockReasonsLogCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "APP UNLOCK REASONS",
+                            text = "App Unlock Reasons",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = selectedDayStats.displayDate,
@@ -780,11 +753,11 @@ private fun UnlockReasonsLogCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${selectedDayStats.unlockReasons.size} ${if (selectedDayStats.unlockReasons.size == 1) "UNLOCK" else "UNLOCKS"}",
+                        text = "${selectedDayStats.unlockReasons.size} ${if (selectedDayStats.unlockReasons.size == 1) "unlock" else "unlocks"}",
                         color = MonoSilver,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = EditorialSans
                     )
                     if (isCollapsible) {
                         IconButton(

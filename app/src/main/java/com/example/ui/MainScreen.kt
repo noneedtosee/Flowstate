@@ -4,13 +4,17 @@ import android.content.Intent
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,10 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -49,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -56,31 +60,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.SessionMode
-import com.example.widget.FlowstateWidgetNavigation
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
 import com.example.ui.components.CloudSyncDialog
 import com.example.ui.components.FlowstateBreathingBrandLogo
 import com.example.ui.components.GuidedOnboardingDialog
+import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalBreathingShieldDialog
+import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.SettingsAndSyncDialog
 import com.example.ui.components.WatchSyncDialog
-import com.example.wearsync.LocalWatchSyncServer
+import com.example.ui.components.opalSpringClickable
 import com.example.ui.lockdown.LockdownActivity
 import com.example.ui.tabs.DashboardTab
 import com.example.ui.tabs.RoutinesTab
 import com.example.ui.tabs.ShieldTab
 import com.example.ui.tabs.StatsTab
 import com.example.ui.tabs.TimerTab
+import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentTeal
-import com.example.ui.theme.MonoBorderHairline
-import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
+import com.example.wearsync.LocalWatchSyncServer
+import com.example.widget.FlowstateWidgetNavigation
 
 @Composable
 fun MainScreen(
@@ -126,6 +135,7 @@ fun MainScreen(
     val appDailyUnlockCounts by viewModel.appDailyUnlockCounts.collectAsState()
     val activeShieldPreset by viewModel.activeShieldPreset.collectAsState()
     val watchBridgeState by LocalWatchSyncServer.state.collectAsState()
+    var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -170,6 +180,11 @@ fun MainScreen(
     ) {
         val useSideRail = maxWidth >= 720.dp
 
+        OpalAuroraBackdrop(
+            isSessionActive = focusSession.isRunning,
+            isPowerSaveMode = isPowerSaveMode
+        )
+
         Row(modifier = Modifier.fillMaxSize()) {
             if (useSideRail) {
                 ApexSideNavRail(
@@ -187,7 +202,7 @@ fun MainScreen(
                         )
                     }
                 },
-                containerColor = MonoPureBlack,
+                containerColor = Color.Transparent,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -200,174 +215,136 @@ fun MainScreen(
                         .statusBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Refined Dark OLED Top Header — Centered Prominent Brand + Compact Side Controls
-                    Surface(
-                        color = MonoPureBlack,
+                    // Floating Opal Smoked-Glass Top Header — Centered Breathing Brand + Minimal Side Controls
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            highlighted = focusSession.isRunning,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            // Left Action Slot: Status dot / Running Timer Pill + Compact Setup Icon
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.align(Alignment.CenterStart)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
                             ) {
-                                if (focusSession.isRunning) {
-                                    Surface(
-                                        color = AccentTeal,
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Lock,
-                                                contentDescription = "Active Focus Session",
-                                                tint = MonoPureBlack,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = focusSession.formattedRemaining,
-                                                color = MonoPureBlack,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Black,
-                                                fontFamily = PrecisionMono
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(MonoSurfaceElevated)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(8.dp)
-                                                .clip(CircleShape)
-                                                .background(MonoPureWhite)
-                                        )
-                                    }
-                                }
-
-                                if (!permissionsStatus.isFullyConfigured) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .clickable { viewModel.reopenOnboarding() }
-                                            .testTag("open_setup_guide_button")
-                                    ) {
+                                // Left Action Slot: Minimal Live Status Beacon or Active Countdown
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                ) {
+                                    if (focusSession.isRunning) {
                                         Surface(
                                             color = MonoSurfaceElevated,
-                                            shape = RoundedCornerShape(11.dp),
-                                            border = BorderStroke(0.8.dp, MonoBorderStrong)
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(0.9.dp, OpalActiveBorderBrush)
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = "Open Setup Guide",
-                                                tint = AccentTeal,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = "Active Focus Session",
+                                                    tint = AccentTeal,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = focusSession.formattedRemaining,
+                                                    color = MonoPureWhite,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontFamily = PrecisionMono
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.radialGradient(
+                                                        listOf(
+                                                            AccentTeal.copy(alpha = 0.22f),
+                                                            OpalViolet.copy(alpha = 0.10f),
+                                                            MonoSurfaceElevated
+                                                        )
+                                                    )
+                                                )
+                                        ) {
+                                            Box(
                                                 modifier = Modifier
-                                                    .padding(8.dp)
-                                                    .size(15.dp)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AccentTeal)
                                             )
                                         }
                                     }
                                 }
-                            }
 
-                            // Dead-Center Breathing Flowstate Brand Lockup
-                            FlowstateBreathingBrandLogo(
-                                isSessionActive = focusSession.isRunning,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .testTag("header_brand_title")
-                            )
+                                // Dead-Center Breathing Flowstate Brand Lockup
+                                FlowstateBreathingBrandLogo(
+                                    isSessionActive = focusSession.isRunning,
+                                    isPowerSaveMode = isPowerSaveMode,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .testTag("header_brand_title")
+                                )
 
-                            // Right Action Slot: Compact Points Badge + Cloud Sync Icon
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.align(Alignment.CenterEnd)
-                            ) {
-                                Surface(
-                                    color = MonoSurface,
-                                    shape = RoundedCornerShape(11.dp),
-                                    border = BorderStroke(0.8.dp, MonoBorderHairline)
-                                ) {
-                                    Text(
-                                        text = "${focusProgress.careerPoints} PTS",
-                                        color = AccentTeal,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = PrecisionMono,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
-                                    )
-                                }
-
+                                // Right Action Slot: Single Clean Settings & Sync Button
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
+                                        .align(Alignment.CenterEnd)
                                         .minimumInteractiveComponentSize()
-                                        .clickable { showWatchSyncDialog = true }
-                                        .testTag("open_watch_sync_button")
+                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                            showSettingsDialog = true
+                                        }
+                                        .testTag("open_settings_sheet_button")
                                 ) {
                                     Surface(
                                         color = MonoSurfaceElevated,
-                                        shape = RoundedCornerShape(11.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(
-                                            0.8.dp,
-                                            if (watchBridgeState.isRunning) AccentTeal else MonoBorderHairline
+                                            width = 0.8.dp,
+                                            brush = if (!permissionsStatus.isFullyConfigured || watchBridgeState.isRunning) {
+                                                OpalActiveBorderBrush
+                                            } else {
+                                                OpalSpecularBorderBrush
+                                            }
                                         )
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Watch,
-                                            contentDescription = "Fossil Gen 6 Wi-Fi Sync",
-                                            tint = if (watchBridgeState.isRunning) AccentTeal else MonoSilver,
-                                            modifier = Modifier
-                                                .padding(8.dp)
-                                                .size(15.dp)
-                                        )
-                                    }
-                                }
-
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clickable { showCloudSyncDialog = true }
-                                        .testTag("open_cloud_sync_button")
-                                ) {
-                                    Surface(
-                                        color = MonoSurfaceElevated,
-                                        shape = RoundedCornerShape(11.dp),
-                                        border = BorderStroke(0.8.dp, MonoBorderHairline)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CloudQueue,
-                                            contentDescription = "Cloud Backup & Sync",
-                                            tint = MonoSilver,
-                                            modifier = Modifier
-                                                .padding(8.dp)
-                                                .size(15.dp)
-                                        )
+                                        Box(modifier = Modifier.padding(8.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = "Settings and Sync",
+                                                tint = MonoPureWhite,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            if (!permissionsStatus.isFullyConfigured) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .align(Alignment.TopEnd)
+                                                        .clip(CircleShape)
+                                                        .background(AccentAmber)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Centered Scrollable Tab Content with smooth crossfade transitions
+                    // Centered Scrollable Tab Content with directional spring + scale transitions
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -377,14 +354,30 @@ fun MainScreen(
                         AnimatedContent(
                             targetState = currentTab,
                             transitionSpec = {
-                                fadeIn(animationSpec = tween(200)) togetherWith
-                                    fadeOut(animationSpec = tween(150))
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                (slideInHorizontally(
+                                    animationSpec = spring(
+                                        dampingRatio = 0.85f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    initialOffsetX = { fullWidth ->
+                                        if (forward) (fullWidth * 0.08f).toInt() else -(fullWidth * 0.08f).toInt()
+                                    }
+                                ) + fadeIn(animationSpec = tween(220)) + scaleIn(
+                                    initialScale = 0.97f,
+                                    animationSpec = tween(220)
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(160),
+                                    targetOffsetX = { fullWidth ->
+                                        if (forward) -(fullWidth * 0.06f).toInt() else (fullWidth * 0.06f).toInt()
+                                    }
+                                ) + fadeOut(animationSpec = tween(140)))
                             },
                             label = "main_tab_transition",
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 640.dp)
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
                         ) { activeTab ->
                             when (activeTab) {
                                 ApexNavDestination.DASHBOARD -> {
@@ -406,12 +399,9 @@ fun MainScreen(
                                             }
                                             currentTab = ApexNavDestination.FOCUS_TIMER
                                         },
-                                        onClaimDailyCheckIn = { viewModel.claimDailyCheckIn() },
                                         onOpenAppShield = { currentTab = ApexNavDestination.SHIELD },
-                                        onOpenStats = { currentTab = ApexNavDestination.STATS },
                                         focusHistory = focusHistory,
-                                        onOpenFocusTimer = { currentTab = ApexNavDestination.FOCUS_TIMER },
-                                        onSetDailyFocusGoalMinutes = { viewModel.setDailyFocusGoalMinutes(it) }
+                                        isPowerSaveMode = isPowerSaveMode
                                     )
                                 }
 
@@ -488,7 +478,6 @@ fun MainScreen(
                                         focusProgress = focusProgress,
                                         permissionsStatus = permissionsStatus,
                                         onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
-                                        onSimulateBlock = { viewModel.simulateLaunchApp(it) },
                                         onRefreshUsage = {
                                             viewModel.refreshPermissions()
                                             viewModel.refreshUsageStats(force = true)
@@ -527,6 +516,20 @@ fun MainScreen(
         )
     }
 
+    // Unified Settings & Sync Sheet
+    if (showSettingsDialog) {
+        SettingsAndSyncDialog(
+            permissionsStatus = permissionsStatus,
+            isWatchSyncRunning = watchBridgeState.isRunning,
+            dailyFocusGoalMinutes = focusProgress.dailyFocusGoalMinutes,
+            onSetDailyFocusGoalMinutes = { viewModel.setDailyFocusGoalMinutes(it) },
+            onOpenSetupGuide = { viewModel.reopenOnboarding() },
+            onOpenWatchSync = { showWatchSyncDialog = true },
+            onOpenCloudSync = { showCloudSyncDialog = true },
+            onDismiss = { showSettingsDialog = false }
+        )
+    }
+
     // Optional Hybrid Cloud Sync & Google Sign-In Dialog
     if (showCloudSyncDialog) {
         CloudSyncDialog(
@@ -562,6 +565,7 @@ fun MainScreen(
             requiredBreathingSeconds = viewModel.getRequiredBreathingSeconds(pkg),
             cooldownRemainingMillis = cooldownMillis,
             totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
+            isPowerSaveMode = isPowerSaveMode,
             onStayFocused = {
                 viewModel.recordTemptationResisted(simulatedForegroundApp?.appName)
                 viewModel.dismissSimulation()

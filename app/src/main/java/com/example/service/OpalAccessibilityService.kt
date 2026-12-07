@@ -72,22 +72,25 @@ class OpalAccessibilityService : AccessibilityService() {
         lastHandledAtMs = now
 
         repository.onForegroundAppChanged(pkg)
-        val app = repository.getAppByPackage(pkg) ?: return
-        val decision = repository.evaluateExternalAppLaunch(app)
-        if (decision.shouldBlock) {
-            try {
-                val blockerIntent = Intent(this, AppBlockerActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    )
+        val app = repository.getAppByPackage(pkg)
+        if (app != null) {
+            val decision = repository.evaluateExternalAppLaunch(app)
+            if (decision.shouldBlock) {
+                try {
+                    val blockerIntent = Intent(this, AppBlockerActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+                    startActivity(blockerIntent)
+                } catch (e: Exception) {
+                    Log.w("OpalAccessibility", "Unable to launch AppBlockerActivity", e)
                 }
-                startActivity(blockerIntent)
-            } catch (e: Exception) {
-                Log.w("OpalAccessibility", "Unable to launch AppBlockerActivity", e)
             }
         }
+        repository.refreshUsageStatsAsync(force = false)
     }
 
     override fun onInterrupt() {}

@@ -3,10 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -36,25 +41,30 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AccentTeal
-import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
-import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoMuted
-import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
-import com.example.ui.theme.MonoSurface
+import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.OpalDockGlass
+import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 
 enum class ApexNavDestination(
     val title: String,
@@ -75,74 +85,145 @@ fun ApexBottomNavBar(
     onNavigate: (ApexNavDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        color = MonoSurface,
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("apex_bottom_nav_bar")
     ) {
-        Row(
+        Surface(
+            color = OpalDockGlass,
+            shape = RoundedCornerShape(30.dp),
+            border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
+            shadowElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
+                .widthIn(max = 540.dp)
         ) {
-            ApexNavDestination.values().forEach { destination ->
-                val isSelected = destination == currentDestination
-                val pillWidth by animateDpAsState(
-                    targetValue = if (isSelected) 54.dp else 36.dp,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "nav_pill_width_${destination.name}"
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) AccentTeal else Color.Transparent,
-                    label = "nav_pill_color_${destination.name}"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (isSelected) MonoPureBlack else MonoMuted,
-                    label = "nav_icon_tint_${destination.name}"
-                )
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onNavigate(destination) }
-                        .padding(horizontal = 2.dp, vertical = 4.dp)
-                        .testTag(destination.testTag),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(pillWidth)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(pillColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
-                            contentDescription = destination.title,
-                            tint = iconTint,
-                            modifier = Modifier.size(19.dp)
+            Box(
+                modifier = Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MonoPureWhite.copy(alpha = 0.05f),
+                            Color.Transparent
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(3.dp))
-
-                    Text(
-                        text = destination.title,
-                        color = if (isSelected) MonoPureWhite else MonoMuted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontFamily = EditorialSans
                     )
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ApexNavDestination.values().forEach { destination ->
+                        val isSelected = destination == currentDestination
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val isPressed by interactionSource.collectIsPressedAsState()
+
+                        val dotWidthState = animateDpAsState(
+                            targetValue = if (isSelected) 16.dp else 0.dp,
+                            animationSpec = spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "nav_dot_width_${destination.name}"
+                        )
+                        val iconScaleState = animateFloatAsState(
+                            targetValue = when {
+                                isPressed -> 0.88f
+                                isSelected -> 1.12f
+                                else -> 1.0f
+                            },
+                            animationSpec = spring(
+                                dampingRatio = 0.62f,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "nav_icon_scale_${destination.name}"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isSelected) MonoPureWhite else MonoMuted,
+                            label = "nav_icon_tint_${destination.name}"
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = ripple(color = AccentTeal),
+                                    onClick = { onNavigate(destination) }
+                                )
+                                .padding(horizontal = 2.dp, vertical = 4.dp)
+                                .testTag(destination.testTag),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp, 28.dp)
+                                    .drawBehind {
+                                        if (isSelected) {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        AccentTeal.copy(alpha = 0.28f),
+                                                        OpalViolet.copy(alpha = 0.14f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = center,
+                                                    radius = size.maxDimension * 0.68f
+                                                ),
+                                                radius = size.maxDimension * 0.68f,
+                                                center = center
+                                            )
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
+                                    contentDescription = destination.title,
+                                    tint = iconTint,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .graphicsLayer {
+                                            val s = iconScaleState.value
+                                            scaleX = s
+                                            scaleY = s
+                                        }
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(1.dp))
+
+                            Text(
+                                text = destination.title,
+                                color = if (isSelected) MonoPureWhite else MonoMuted,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontFamily = EditorialSans
+                            )
+
+                            Spacer(modifier = Modifier.height(3.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .width(dotWidthState.value)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) AccentTeal else Color.Transparent
+                                    )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -156,8 +237,8 @@ fun ApexSideNavRail(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = MonoSurface,
-        border = BorderStroke(0.8.dp, MonoBorderHairline),
+        color = OpalDockGlass,
+        border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
         modifier = modifier
             .fillMaxHeight()
             .width(88.dp)
@@ -178,8 +259,24 @@ fun ApexSideNavRail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) AccentTealSoft else Color.Transparent)
+                        .clip(RoundedCornerShape(16.dp))
+                        .drawBehind {
+                            if (isSelected) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            AccentTeal.copy(alpha = 0.22f),
+                                            OpalViolet.copy(alpha = 0.12f),
+                                            Color.Transparent
+                                        ),
+                                        center = center,
+                                        radius = size.maxDimension * 0.65f
+                                    ),
+                                    radius = size.maxDimension * 0.65f,
+                                    center = center
+                                )
+                            }
+                        }
                         .clickable { onNavigate(destination) }
                         .padding(vertical = 10.dp, horizontal = 4.dp)
                         .testTag(destination.testTag),
@@ -189,8 +286,8 @@ fun ApexSideNavRail(
                     Icon(
                         imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
                         contentDescription = destination.title,
-                        tint = if (isSelected) AccentTeal else MonoMuted,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isSelected) MonoPureWhite else MonoSilver.copy(alpha = 0.68f),
+                        modifier = Modifier.size(21.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -198,8 +295,16 @@ fun ApexSideNavRail(
                         color = if (isSelected) MonoPureWhite else MonoMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         fontFamily = EditorialSans
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (isSelected) 16.dp else 0.dp)
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) AccentTeal else Color.Transparent)
                     )
                 }
             }

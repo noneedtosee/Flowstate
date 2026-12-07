@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -50,8 +48,10 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
-import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoVoid
+import com.example.ui.theme.OpalActiveBorderBrush
+import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 import kotlin.math.ceil
 
@@ -71,8 +71,9 @@ fun AppDailyLimitEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MonoSurface,
-        contentColor = MonoPureWhite
+        containerColor = MonoVoid,
+        contentColor = MonoPureWhite,
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f)
     ) {
         Column(
             modifier = Modifier
@@ -97,7 +98,7 @@ fun AppDailyLimitEditorSheet(
                         fontFamily = PrecisionMono,
                         letterSpacing = 1.sp
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.heightIn(min = 2.dp))
                     Text(
                         text = app.appName,
                         color = MonoPureWhite,
@@ -115,8 +116,8 @@ fun AppDailyLimitEditorSheet(
 
                 Surface(
                     color = AccentTealSoft,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.55f))
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.85.dp, OpalActiveBorderBrush)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -150,15 +151,17 @@ fun AppDailyLimitEditorSheet(
                     val isSelected = selectedMinutes == mins
                     val label = if (mins == 0) "No Limit" else "${mins}m"
                     Surface(
-                        color = if (isSelected) AccentTeal else MonoSurfaceElevated,
-                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MonoPureWhite else OpalGlassCardElevated,
+                        shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(
                             0.8.dp,
-                            if (isSelected) AccentTeal else MonoBorderHairline
+                            if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush
                         ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .clickable { selectedMinutes = mins }
+                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                selectedMinutes = mins
+                            }
                             .testTag("limit_preset_$mins")
                     ) {
                         Box(
@@ -182,13 +185,16 @@ fun AppDailyLimitEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Surface(
-                    color = MonoPureBlack,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.8.dp, MonoBorderHairline),
+                    color = OpalGlassCardElevated,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clickable(enabled = selectedMinutes > 0) {
+                        .opalSpringClickable(
+                            enabled = selectedMinutes > 0,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
                             selectedMinutes = (selectedMinutes - 5).coerceAtLeast(0)
                         }
                         .testTag("limit_minus_5_button")
@@ -205,13 +211,16 @@ fun AppDailyLimitEditorSheet(
                 }
 
                 Surface(
-                    color = MonoPureBlack,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.8.dp, MonoBorderHairline),
+                    color = OpalGlassCardElevated,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clickable(enabled = selectedMinutes < 480) {
+                        .opalSpringClickable(
+                            enabled = selectedMinutes < 480,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
                             selectedMinutes = (selectedMinutes + 5).coerceAtMost(480)
                         }
                         .testTag("limit_plus_5_button")
@@ -228,13 +237,10 @@ fun AppDailyLimitEditorSheet(
                 }
             }
 
-            Surface(
-                color = if (selectedMinutes > 0) AccentAmberSoft else MonoSurfaceElevated,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(
-                    0.7.dp,
-                    if (selectedMinutes > 0) AccentAmber.copy(alpha = 0.5f) else MonoBorderHairline
-                ),
+            OpalGlassSurface(
+                shape = RoundedCornerShape(14.dp),
+                elevated = true,
+                borderColor = if (selectedMinutes > 0) AccentAmber else null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -266,13 +272,13 @@ fun AppDailyLimitEditorSheet(
             Button(
                 onClick = { onSaveLimit(selectedMinutes) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentTeal,
+                    containerColor = MonoPureWhite,
                     contentColor = MonoPureBlack
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 50.dp)
+                    .heightIn(min = 52.dp)
                     .testTag("save_app_limit_button")
             ) {
                 Text(
