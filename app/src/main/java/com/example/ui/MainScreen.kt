@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,30 +60,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
-import com.example.model.SessionMode
+import com.example.model.SoundscapeTrack
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
 import com.example.ui.components.CloudSyncDialog
 import com.example.ui.components.FlowstateBreathingBrandLogo
 import com.example.ui.components.GuidedOnboardingDialog
+import com.example.ui.components.LiveSessionMiniPill
 import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalBreathingShieldDialog
-import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalPrimaryTab
+import com.example.ui.components.QuickFocusSessionSheet
 import com.example.ui.components.SettingsAndSyncDialog
 import com.example.ui.components.WatchSyncDialog
 import com.example.ui.components.opalSpringClickable
 import com.example.ui.lockdown.LockdownActivity
+import com.example.ui.tabs.BlocksTab
 import com.example.ui.tabs.DashboardTab
-import com.example.ui.tabs.RoutinesTab
-import com.example.ui.tabs.ShieldTab
 import com.example.ui.tabs.StatsTab
-import com.example.ui.tabs.TimerTab
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
-import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
@@ -90,6 +90,8 @@ import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import com.example.wearsync.LocalWatchSyncServer
 import com.example.widget.FlowstateWidgetNavigation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MainScreen(
@@ -99,13 +101,21 @@ fun MainScreen(
     onConsumeWidgetTab: () -> Unit = {}
 ) {
     var currentTab by remember { mutableStateOf(ApexNavDestination.DASHBOARD) }
+    var lastBlocksDestination by remember { mutableStateOf(ApexNavDestination.SHIELD) }
+
+    fun navigateTo(destination: ApexNavDestination) {
+        if (OpalPrimaryTab.fromDestination(destination) == OpalPrimaryTab.BLOCKS) {
+            lastBlocksDestination = destination
+        }
+        currentTab = destination
+    }
 
     LaunchedEffect(requestedWidgetTab) {
         when (requestedWidgetTab) {
-            "focus_timer" -> currentTab = ApexNavDestination.FOCUS_TIMER
-            "stats" -> currentTab = ApexNavDestination.STATS
-            "dashboard" -> currentTab = ApexNavDestination.DASHBOARD
-            FlowstateWidgetNavigation.TAB_SHIELD -> currentTab = ApexNavDestination.SHIELD
+            "focus_timer" -> navigateTo(ApexNavDestination.FOCUS_TIMER)
+            "stats" -> navigateTo(ApexNavDestination.STATS)
+            "dashboard" -> navigateTo(ApexNavDestination.DASHBOARD)
+            FlowstateWidgetNavigation.TAB_SHIELD -> navigateTo(ApexNavDestination.SHIELD)
         }
         if (requestedWidgetTab != null) {
             onConsumeWidgetTab()
@@ -131,17 +141,30 @@ fun MainScreen(
     val isTimeLimitReblock by viewModel.isTimeLimitReblock.collectAsState()
     val isPowerSaveMode by viewModel.isPowerSaveMode.collectAsState()
     val snoozedApps by viewModel.snoozedApps.collectAsState()
+    val snoozedDurations by viewModel.snoozedDurations.collectAsState()
     val appUnlockCooldowns by viewModel.appUnlockCooldowns.collectAsState()
     val appDailyUnlockCounts by viewModel.appDailyUnlockCounts.collectAsState()
     val activeShieldPreset by viewModel.activeShieldPreset.collectAsState()
     val watchBridgeState by LocalWatchSyncServer.state.collectAsState()
+    val todayIntention by viewModel.todayIntention.collectAsState()
+    val breathState by viewModel.breathState.collectAsState()
+    val soundscapeState by viewModel.soundscapeState.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
+    var showQuickFocusSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
+    fun cycleSoundscapeTrack() {
+        val tracks = SoundscapeTrack.values()
+        val nextIndex = (tracks.indexOf(soundscapeState.selectedTrack) + 1) % tracks.size
+        viewModel.selectSoundscapeTrack(tracks[nextIndex])
+    }
+
     LaunchedEffect(Unit) {
-        LocalWatchSyncServer.ensureInitialized(context)
+        withContext(Dispatchers.IO) {
+            LocalWatchSyncServer.ensureInitialized(context)
+        }
     }
 
     fun openLockdownScreen() {
@@ -173,12 +196,30 @@ fun MainScreen(
         currentTab = ApexNavDestination.DASHBOARD
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MonoPureBlack)
-    ) {
-        val useSideRail = maxWidth >= 720.dp
+    val showOnboardingOverlay = isOnboardingDialogOpen && activeBlockDecision?.shouldBlock != true
+
+    if (showOnboardingOverlay) {
+        GuidedOnboardingDialog(
+            permissionsStatus = permissionsStatus,
+            initialWeeklyBudgetMinutes = weeklyScreenTimeGoal.safeBudgetMinutes,
+            onRefreshPermissions = { viewModel.refreshPermissions() },
+            onCompleteOnboarding = { selectedMinutes ->
+                viewModel.completeOnboarding(selectedMinutes)
+            },
+            onSkipOnboarding = {
+                viewModel.dismissOnboarding()
+            },
+            apps = apps,
+            onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) },
+            modifier = modifier
+        )
+    } else {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MonoPureBlack)
+        ) {
+            val useSideRail = maxWidth >= 720.dp
 
         OpalAuroraBackdrop(
             isSessionActive = focusSession.isRunning,
@@ -189,17 +230,46 @@ fun MainScreen(
             if (useSideRail) {
                 ApexSideNavRail(
                     currentDestination = currentTab,
-                    onNavigate = { currentTab = it }
+                    lastBlocksDestination = lastBlocksDestination,
+                    onNavigate = { navigateTo(it) }
                 )
             }
 
             Scaffold(
                 bottomBar = {
-                    if (!useSideRail) {
-                        ApexBottomNavBar(
-                            currentDestination = currentTab,
-                            onNavigate = { currentTab = it }
+                    val showMiniPill = focusSession.isRunning &&
+                        currentTab != ApexNavDestination.FOCUS_TIMER
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LiveSessionMiniPill(
+                            visible = showMiniPill,
+                            focusSession = focusSession,
+                            isPowerSaveMode = isPowerSaveMode,
+                            onOpenFocusTab = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
+                            onTogglePause = {
+                                if (focusSession.isPaused) {
+                                    viewModel.resumeFocusSession()
+                                } else {
+                                    viewModel.pauseFocusSession()
+                                }
+                            },
+                            modifier = if (useSideRail) {
+                                Modifier
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 12.dp)
+                            } else {
+                                Modifier
+                            }
                         )
+                        if (!useSideRail) {
+                            ApexBottomNavBar(
+                                currentDestination = currentTab,
+                                lastBlocksDestination = lastBlocksDestination,
+                                onNavigate = { navigateTo(it) }
+                            )
+                        }
                     }
                 },
                 containerColor = Color.Transparent,
@@ -215,129 +285,118 @@ fun MainScreen(
                         .statusBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Floating Opal Smoked-Glass Top Header — Centered Breathing Brand + Minimal Side Controls
+                    // Borderless Floating Opal Top Header — Centered Breathing Brand + Minimal Side Controls
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(22.dp),
-                            highlighted = focusSession.isRunning,
-                            modifier = Modifier.fillMaxWidth()
+                        // Left Action Slot: Minimal Live Status Beacon or Active Countdown
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.align(Alignment.CenterStart)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                            ) {
-                                // Left Action Slot: Minimal Live Status Beacon or Active Countdown
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.align(Alignment.CenterStart)
+                            if (focusSession.isRunning) {
+                                Surface(
+                                    color = MonoSurfaceElevated.copy(alpha = 0.72f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(0.9.dp, OpalActiveBorderBrush)
                                 ) {
-                                    if (focusSession.isRunning) {
-                                        Surface(
-                                            color = MonoSurfaceElevated,
-                                            shape = RoundedCornerShape(14.dp),
-                                            border = BorderStroke(0.9.dp, OpalActiveBorderBrush)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Lock,
-                                                    contentDescription = "Active Focus Session",
-                                                    tint = AccentTeal,
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = focusSession.formattedRemaining,
-                                                    color = MonoPureWhite,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontFamily = PrecisionMono
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    Brush.radialGradient(
-                                                        listOf(
-                                                            AccentTeal.copy(alpha = 0.22f),
-                                                            OpalViolet.copy(alpha = 0.10f),
-                                                            MonoSurfaceElevated
-                                                        )
-                                                    )
-                                                )
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(AccentTeal)
-                                            )
-                                        }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Active Focus Session",
+                                            tint = AccentTeal,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = focusSession.formattedRemaining,
+                                            color = MonoPureWhite,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = PrecisionMono,
+                                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                        )
                                     }
                                 }
-
-                                // Dead-Center Breathing Flowstate Brand Lockup
-                                FlowstateBreathingBrandLogo(
-                                    isSessionActive = focusSession.isRunning,
-                                    isPowerSaveMode = isPowerSaveMode,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .testTag("header_brand_title")
-                                )
-
-                                // Right Action Slot: Single Clean Settings & Sync Button
+                            } else {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .minimumInteractiveComponentSize()
-                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                            showSettingsDialog = true
-                                        }
-                                        .testTag("open_settings_sheet_button")
-                                ) {
-                                    Surface(
-                                        color = MonoSurfaceElevated,
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(
-                                            width = 0.8.dp,
-                                            brush = if (!permissionsStatus.isFullyConfigured || watchBridgeState.isRunning) {
-                                                OpalActiveBorderBrush
-                                            } else {
-                                                OpalSpecularBorderBrush
-                                            }
-                                        )
-                                    ) {
-                                        Box(modifier = Modifier.padding(8.dp)) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tune,
-                                                contentDescription = "Settings and Sync",
-                                                tint = MonoPureWhite,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            if (!permissionsStatus.isFullyConfigured) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(6.dp)
-                                                        .align(Alignment.TopEnd)
-                                                        .clip(CircleShape)
-                                                        .background(AccentAmber)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.radialGradient(
+                                                listOf(
+                                                    AccentTeal.copy(alpha = 0.24f),
+                                                    OpalViolet.copy(alpha = 0.12f),
+                                                    Color.Transparent
                                                 )
-                                            }
-                                        }
+                                            )
+                                        )
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(AccentTeal)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Dead-Center Breathing Flowstate Brand Lockup
+                        FlowstateBreathingBrandLogo(
+                            isSessionActive = focusSession.isRunning,
+                            isPowerSaveMode = isPowerSaveMode,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .testTag("header_brand_title")
+                        )
+
+                        // Right Action Slot: Clean Translucent Settings & Sync Icon Button
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .minimumInteractiveComponentSize()
+                                .opalSpringClickable(shape = CircleShape) {
+                                    showSettingsDialog = true
+                                }
+                                .testTag("open_settings_sheet_button")
+                        ) {
+                            Surface(
+                                color = MonoSurfaceElevated.copy(alpha = 0.55f),
+                                shape = CircleShape,
+                                border = BorderStroke(
+                                    width = 0.75.dp,
+                                    brush = if (!permissionsStatus.isFullyConfigured || watchBridgeState.isRunning) {
+                                        OpalActiveBorderBrush
+                                    } else {
+                                        OpalSpecularBorderBrush
+                                    }
+                                )
+                            ) {
+                                Box(modifier = Modifier.padding(9.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = "Settings and Sync",
+                                        tint = MonoPureWhite,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    if (!permissionsStatus.isFullyConfigured) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .align(Alignment.TopEnd)
+                                                .clip(CircleShape)
+                                                .background(AccentAmber)
+                                        )
                                     }
                                 }
                             }
@@ -351,8 +410,9 @@ fun MainScreen(
                             .verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.TopCenter
                     ) {
+                        val primaryTab = OpalPrimaryTab.fromDestination(currentTab)
                         AnimatedContent(
-                            targetState = currentTab,
+                            targetState = primaryTab,
                             transitionSpec = {
                                 val forward = targetState.ordinal >= initialState.ordinal
                                 (slideInHorizontally(
@@ -378,38 +438,63 @@ fun MainScreen(
                                 .fillMaxWidth()
                                 .widthIn(max = 640.dp)
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
-                        ) { activeTab ->
-                            when (activeTab) {
-                                ApexNavDestination.DASHBOARD -> {
+                        ) { activePrimaryTab ->
+                            when (activePrimaryTab) {
+                                OpalPrimaryTab.HOME -> {
                                     DashboardTab(
                                         stats = stats,
                                         focusSession = focusSession,
                                         focusProgress = focusProgress,
                                         apps = apps,
-                                        onStartQuickSession = {
-                                            if (!focusSession.isRunning) {
-                                                viewModel.startFocusSession(
-                                                    durationMinutes = 25,
-                                                    mode = SessionMode.DEEP_WORK,
-                                                    isDeepFocus = true,
-                                                    isLockdownMode = true
-                                                )
-                                            } else {
-                                                openLockdownScreen()
-                                            }
-                                            currentTab = ApexNavDestination.FOCUS_TIMER
+                                        todayIntention = todayIntention,
+                                        breathState = breathState,
+                                        soundscapeState = soundscapeState,
+                                        onSaveTodayIntention = { intention, mood, reflection ->
+                                            viewModel.saveTodayIntention(intention, mood, reflection)
                                         },
-                                        onOpenAppShield = { currentTab = ApexNavDestination.SHIELD },
+                                        onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
+                                        onToggleBreathReset = { viewModel.toggleBreathReset() },
+                                        onCycleSoundscapeTrack = { cycleSoundscapeTrack() },
+                                        onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
+                                        onOpenFocusTab = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
+                                        onOpenAppShield = { navigateTo(ApexNavDestination.SHIELD) },
                                         focusHistory = focusHistory,
+                                        onOpenQuickStartSheet = { showQuickFocusSheet = true },
+                                        onOpenProfileTab = { navigateTo(ApexNavDestination.STATS) },
                                         isPowerSaveMode = isPowerSaveMode
                                     )
                                 }
 
-                                ApexNavDestination.FOCUS_TIMER -> {
-                                    TimerTab(
+                                OpalPrimaryTab.BLOCKS -> {
+                                    BlocksTab(
+                                        activeDestination = currentTab,
+                                        onSelectDestination = { navigateTo(it) },
+                                        apps = apps,
+                                        routines = routines,
                                         focusSession = focusSession,
                                         focusProgress = focusProgress,
                                         permissionsStatus = permissionsStatus,
+                                        activeShieldPreset = activeShieldPreset,
+                                        snoozedApps = snoozedApps,
+                                        snoozedDurations = snoozedDurations,
+                                        appUnlockCooldowns = appUnlockCooldowns,
+                                        appDailyUnlockCounts = appDailyUnlockCounts,
+                                        todayIntention = todayIntention,
+                                        breathState = breathState,
+                                        soundscapeState = soundscapeState,
+                                        isPowerSaveMode = isPowerSaveMode,
+                                        onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
+                                        onRefreshUsage = {
+                                            viewModel.refreshPermissions()
+                                            viewModel.refreshUsageStats(force = true)
+                                        },
+                                        onApplyShieldPreset = { viewModel.applyShieldPreset(it) },
+                                        onSetAppDailyLimit = { pkg, mins -> viewModel.setAppDailyLimit(pkg, mins) },
+                                        onRelockAppNow = { viewModel.relockAppNow(it) },
+                                        onToggleRoutine = { id, enabled -> viewModel.toggleRoutine(id, enabled) },
+                                        onDeleteRoutine = { id -> viewModel.deleteRoutine(id) },
+                                        onAddRoutine = { routine -> viewModel.addOrUpdateRoutine(routine) },
+                                        onRefreshApps = { viewModel.refreshInstalledApps() },
                                         onStartSession = { dur, mode, strict, lockdown, releaseOnCall, releaseOnWhatsApp ->
                                             viewModel.startFocusSession(
                                                 durationMinutes = dur,
@@ -430,11 +515,16 @@ fun MainScreen(
                                             openLockdownScreen()
                                         },
                                         onRefreshPermissions = { viewModel.refreshPermissions() },
-                                        isPowerSaveMode = isPowerSaveMode
+                                        onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
+                                        onToggleBreathReset = { viewModel.toggleBreathReset() },
+                                        onSelectSoundscapeTrack = { viewModel.selectSoundscapeTrack(it) },
+                                        onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
+                                        onSetSoundscapeVolume = { viewModel.setSoundscapeVolume(it) },
+                                        onToggleSoundscapeSync = { viewModel.setSoundscapeSyncWithSession(it) }
                                     )
                                 }
 
-                                ApexNavDestination.STATS -> {
+                                OpalPrimaryTab.PROFILE -> {
                                     StatsTab(
                                         stats = stats,
                                         distractingUsage = distractingAppUsage,
@@ -457,38 +547,13 @@ fun MainScreen(
                                         onUpdateWeeklyGoal = { budgetMins, alert80, alert100 ->
                                             viewModel.setWeeklyScreenTimeGoal(budgetMins, alert80, alert100)
                                         },
-                                        onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) }
-                                    )
-                                }
-
-                                ApexNavDestination.ROUTINES -> {
-                                    RoutinesTab(
-                                        routines = routines,
-                                        apps = apps,
-                                        onToggleRoutine = { id, enabled -> viewModel.toggleRoutine(id, enabled) },
-                                        onDeleteRoutine = { id -> viewModel.deleteRoutine(id) },
-                                        onAddRoutine = { routine -> viewModel.addOrUpdateRoutine(routine) },
-                                        onRefreshApps = { viewModel.refreshInstalledApps() }
-                                    )
-                                }
-
-                                ApexNavDestination.SHIELD -> {
-                                    ShieldTab(
-                                        apps = apps,
+                                        onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) },
                                         focusProgress = focusProgress,
-                                        permissionsStatus = permissionsStatus,
-                                        onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
-                                        onRefreshUsage = {
-                                            viewModel.refreshPermissions()
-                                            viewModel.refreshUsageStats(force = true)
-                                        },
-                                        activeShieldPreset = activeShieldPreset,
-                                        snoozedApps = snoozedApps,
-                                        appUnlockCooldowns = appUnlockCooldowns,
-                                        appDailyUnlockCounts = appDailyUnlockCounts,
-                                        onApplyShieldPreset = { viewModel.applyShieldPreset(it) },
-                                        onSetAppDailyLimit = { pkg, mins -> viewModel.setAppDailyLimit(pkg, mins) },
-                                        onRelockAppNow = { viewModel.relockAppNow(it) }
+                                        isWatchSyncRunning = watchBridgeState.isRunning,
+                                        isPowerSaveMode = isPowerSaveMode,
+                                        onOpenCloudSync = { showCloudSyncDialog = true },
+                                        onOpenWatchSync = { showWatchSyncDialog = true },
+                                        onOpenSetupGuide = { viewModel.reopenOnboarding() }
                                     )
                                 }
                             }
@@ -497,22 +562,29 @@ fun MainScreen(
                 }
             }
         }
+        }
     }
 
-    // Full-Screen Guided First-Launch Onboarding & Setup Wizard
-    if (isOnboardingDialogOpen && activeBlockDecision?.shouldBlock != true) {
-        GuidedOnboardingDialog(
-            permissionsStatus = permissionsStatus,
-            initialWeeklyBudgetMinutes = weeklyScreenTimeGoal.safeBudgetMinutes,
-            onRefreshPermissions = { viewModel.refreshPermissions() },
-            onCompleteOnboarding = { selectedMinutes ->
-                viewModel.completeOnboarding(selectedMinutes)
+    // Quick Start Focus Session Modal from Home
+    if (showQuickFocusSheet) {
+        QuickFocusSessionSheet(
+            breathState = breathState,
+            soundscapeState = soundscapeState,
+            onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
+            onToggleBreathReset = { viewModel.toggleBreathReset() },
+            onCycleSoundscapeTrack = { cycleSoundscapeTrack() },
+            onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
+            onStartSession = { durationMinutes, mode, strictLock ->
+                viewModel.startFocusSession(
+                    durationMinutes = durationMinutes,
+                    mode = mode,
+                    isDeepFocus = strictLock,
+                    isLockdownMode = false
+                )
             },
-            onSkipOnboarding = {
-                viewModel.dismissOnboarding()
-            },
-            apps = apps,
-            onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) }
+            onOpenFullTimer = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
+            onDismiss = { showQuickFocusSheet = false },
+            isPowerSaveMode = isPowerSaveMode
         )
     }
 

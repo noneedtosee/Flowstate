@@ -41,7 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -82,6 +85,7 @@ fun StatsCalendarCard(
     var isExpanded by remember(isCollapsible) {
         mutableStateOf(if (isCollapsible) initiallyExpanded else true)
     }
+    val haptics = LocalHapticFeedback.current
 
     OpalGlassSurface(
         shape = RoundedCornerShape(20.dp),
@@ -125,12 +129,11 @@ fun StatsCalendarCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "DAILY STATS CALENDAR",
+                            text = "Daily Calendar",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = if (isExpanded) calendarMonth.monthTitle else selectedDayStats.displayDate,
@@ -149,7 +152,10 @@ fun StatsCalendarCard(
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.55f)),
                             modifier = Modifier
-                                .clickable { onJumpToToday() }
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onJumpToToday()
+                                }
                                 .testTag("calendar_jump_today")
                         ) {
                             Text(
@@ -316,6 +322,7 @@ fun StatsCalendarCard(
                                             enabled = !cell.isFuture,
                                             shape = RoundedCornerShape(10.dp)
                                         ) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             onSelectDate(cell.dateKey)
                                         }
                                         .background(
@@ -348,7 +355,8 @@ fun StatsCalendarCard(
                                             } else {
                                                 FontWeight.Medium
                                             },
-                                            fontFamily = PrecisionMono
+                                            fontFamily = PrecisionMono,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
                                         )
                                         if (cell.hasActivity && !cell.isFuture) {
                                             Spacer(modifier = Modifier.height(2.dp))
@@ -483,7 +491,8 @@ private fun SelectedDayMetricBox(
             color = MonoPureWhite,
             fontSize = 14.sp,
             fontWeight = FontWeight.Black,
-            fontFamily = PrecisionMono
+            fontFamily = PrecisionMono,
+            style = TextStyle(fontFeatureSettings = "tnum")
         )
         Text(
             text = sub,

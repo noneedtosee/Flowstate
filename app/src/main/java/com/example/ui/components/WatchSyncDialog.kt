@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,16 +23,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,17 +40,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.EditorialSans
-import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
@@ -61,12 +61,15 @@ import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.PrecisionMono
 import com.example.wearsync.LocalWatchSyncServer
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WatchSyncDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val bridgeState by LocalWatchSyncServer.state.collectAsState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(Unit) {
         LocalWatchSyncServer.ensureInitialized(context)
@@ -79,26 +82,25 @@ fun WatchSyncDialog(
 
     BackHandler(onBack = onDismiss)
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        containerColor = MonoVoid,
+        contentColor = MonoPureWhite,
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { OpalSheetDragHandle() }
     ) {
-        OpalGlassSurface(
-            elevated = true,
-            highlighted = bridgeState.isRunning,
-            shape = RoundedCornerShape(26.dp),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .widthIn(max = 520.dp)
-                .testTag("watch_sync_dialog")
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .testTag("watch_sync_dialog"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -222,11 +224,11 @@ fun WatchSyncDialog(
                         ) {
                             Column {
                                 Text(
-                                    text = "WATCH PAIRING CODE",
+                                    text = "Watch Pairing Code",
                                     color = MonoMuted,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = EditorialSans
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -235,12 +237,16 @@ fun WatchSyncDialog(
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.Black,
                                     fontFamily = PrecisionMono,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
                                     modifier = Modifier.testTag("watch_pairing_pin")
                                 )
                             }
 
                             OutlinedButton(
-                                onClick = { LocalWatchSyncServer.regeneratePin(context) },
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    LocalWatchSyncServer.regeneratePin(context)
+                                },
                                 border = BorderStroke(1.dp, MonoBorderStrong),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.minimumInteractiveComponentSize()
@@ -255,7 +261,8 @@ fun WatchSyncDialog(
                                 Text(
                                     text = "New PIN",
                                     color = MonoPureWhite,
-                                    fontSize = 12.sp
+                                    fontSize = 12.sp,
+                                    fontFamily = EditorialSans
                                 )
                             }
                         }
@@ -282,11 +289,11 @@ fun WatchSyncDialog(
                                 )
                                 Column {
                                     Text(
-                                        text = "PHONE IP (IF ASKED BY WATCH)",
+                                        text = "Phone IP (if asked by watch)",
                                         color = MonoMuted,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = EditorialSans
                                     )
                                     val ipDisplay = if (bridgeState.hostAddresses.isEmpty()) {
                                         "Connect Wi-Fi or Hotspot"
@@ -298,7 +305,8 @@ fun WatchSyncDialog(
                                         color = MonoPureWhite,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
+                                        fontFamily = PrecisionMono,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
                                     )
                                 }
                             }
@@ -339,26 +347,29 @@ fun WatchSyncDialog(
                         modifier = Modifier.padding(14.dp)
                     ) {
                         Text(
-                            text = "HOW TO LINK WITHOUT THE PAIRED PHONE",
+                            text = "How to link without the paired phone",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = "1. Put this phone and your Fossil Gen 6 on the same Wi-Fi (or connect your watch to this phone's Mobile Hotspot).",
                             color = MonoSilver,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = "2. On your watch, open Flowstate, swipe right to the Sync screen, and tap Link Unpaired Phone.",
                             color = MonoSilver,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = "3. Tap this phone when found (or type the IP above once) and enter the 4-digit PIN.",
                             color = MonoSilver,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans
                         )
                     }
                 }
@@ -374,10 +385,10 @@ fun WatchSyncDialog(
                         text = "Done",
                         color = MonoPureBlack,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
-        }
     }
 }

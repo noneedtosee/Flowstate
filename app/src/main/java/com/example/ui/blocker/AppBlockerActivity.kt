@@ -29,6 +29,7 @@ class AppBlockerActivity : ComponentActivity() {
                 val decision by repository.activeBlockDecision.collectAsState()
                 val focusProgress by repository.focusProgress.collectAsState()
                 val isTimeLimitReblock by repository.isTimeLimitReblock.collectAsState()
+                val isPowerSaveMode by repository.isPowerSaveMode.collectAsState()
 
                 LaunchedEffect(decision?.shouldBlock) {
                     if (decision?.shouldBlock != true) {
@@ -53,6 +54,7 @@ class AppBlockerActivity : ComponentActivity() {
                         requiredBreathingSeconds = requiredSeconds,
                         cooldownRemainingMillis = cooldownMillis,
                         totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
+                        isPowerSaveMode = isPowerSaveMode,
                         onStayFocused = {
                             repository.recordTemptationResisted(appName = blockedApp?.appName)
                             exitToHomeScreen()
@@ -72,6 +74,23 @@ class AppBlockerActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::repository.isInitialized) {
+            repository.checkExpiredBreaks()
+            repository.refreshPowerStates()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::repository.isInitialized) {
+            repository.checkExpiredBreaks()
+            repository.refreshPowerStates()
+        }
+    }
+
     private fun exitToHomeScreen() {
         repository.dismissSimulation()
         repository.onForegroundAppChanged(null)
@@ -84,5 +103,9 @@ class AppBlockerActivity : ComponentActivity() {
         } catch (_: Exception) {
         }
         finish()
+    }
+
+    companion object {
+        const val EXTRA_BLOCKED_PACKAGE = "extra_blocked_package"
     }
 }

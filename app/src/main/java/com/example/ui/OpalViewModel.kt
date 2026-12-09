@@ -3,32 +3,45 @@ package com.example.ui
 import android.app.Application
 import android.content.Intent
 import android.util.Log
-import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.example.cloud.CloudRestorePayload
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
 import com.example.data.OpalRepository
 import com.example.engine.BlockDecision
+import com.example.model.AmbientSoundscapeState
 import com.example.model.AppItem
 import com.example.model.AppScreenTimeDailyEntry
 import com.example.model.AppUnlockReasonLog
+import com.example.model.BreathPattern
+import com.example.model.BreathPhase
 import com.example.model.DailyDeviceScreenTimeEntry
+import com.example.model.DailyIntentionEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.FocusIntensity
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.model.FocusTimerHistoryEntry
+import com.example.model.GuidedBreathState
 import com.example.model.HistoryDateSortOrder
+import com.example.model.IntentionMood
 import com.example.model.OnboardingState
 import com.example.model.Routine
 import com.example.model.SessionMode
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
+import com.example.model.SoundscapeTrack
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.service.OpalBlockerService
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private const val TAG = "OpalViewModel"
 
@@ -45,6 +58,7 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val simulatedForegroundApp: StateFlow<AppItem?> = repository.simulatedForegroundApp
     val permissionsStatus: StateFlow<SystemPermissionsStatus> = repository.permissionsStatus
     val snoozedApps: StateFlow<Map<String, Long>> = repository.snoozedApps
+    val snoozedDurations: StateFlow<Map<String, Long>> = repository.snoozedDurations
     val appUnlockCooldowns: StateFlow<Map<String, Long>> = repository.appUnlockCooldowns
     val appDailyUnlockCounts: StateFlow<Map<String, Int>> = repository.appDailyUnlockCounts
     val activeShieldPreset: StateFlow<ShieldPreset> = repository.activeShieldPreset
@@ -59,6 +73,19 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val isOnboardingDialogOpen: StateFlow<Boolean> = repository.isOnboardingDialogOpen
     val unlockReasonLogs: StateFlow<List<AppUnlockReasonLog>> = repository.unlockReasonLogs
     val isPowerSaveMode: StateFlow<Boolean> = repository.isPowerSaveMode
+    val todayIntention: StateFlow<DailyIntentionEntry> = repository.todayIntention
+    val dailyIntentionHistory: StateFlow<List<DailyIntentionEntry>> = repository.dailyIntentionHistory
+
+    private val _breathState = MutableStateFlow(GuidedBreathState())
+    val breathState: StateFlow<GuidedBreathState> = _breathState.asStateFlow()
+    private var breathJob: Job? = null
+
+    val soundscapeState: StateFlow<AmbientSoundscapeState> = repository.soundscapeState
+
+    override fun onCleared() {
+        super.onCleared()
+        breathJob?.cancel()
+    }
 
     fun refreshPermissions() {
         repository.refreshPermissions()
@@ -74,6 +101,8 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onScreenResumed() {
         repository.refreshPowerStates()
+        repository.onForegroundAppChanged(getApplication<Application>().packageName)
+        repository.checkExpiredBreaks()
     }
 
     fun claimDailyCheckIn() {
@@ -247,5 +276,104 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applyCloudRestore(payload: CloudRestorePayload) {
         repository.applyCloudRestore(payload)
+    }
+
+    // --- Daily Intention & Reflection ---
+
+    fun saveTodayIntention(
+        intentionText: String,
+        mood: IntentionMood,
+        reflectionText: String
+    ) {
+        repository.saveTodayIntention(
+            intentionText = intentionText,
+            mood = mood,
+            reflectionText = reflectionText
+        )
+    }
+
+    // --- Guided Breath Reset ---
+
+    fun selectBreathPattern(pattern: BreathPattern) {
+        val wasRunning = _breathState.value.isRunning
+        breathJob?.cancel()
+        _breathState.value = GuidedBreathState(pattern = pattern)
+        if (wasRunning) {
+            startBreathReset()
+        }
+    }
+
+    fun toggleBreathReset() {
+        if (_breathState.value.isRunning) {
+            stopBreathReset()
+        } else {
+            startBreathReset()
+        }
+    }
+
+    fun startBreathReset() {
+        breathJob?.cancel()
+        val pattern = _breathState.value.pattern
+        breathJob = viewModelScope.launch {
+            var cycles = _breathState.value.completedCycles
+            val stepMs = 50L
+            while (isActive) {
+                val phases = buildList {
+                    add(BreathPhase.INHALE to pattern.inhaleSeconds)
+                    if (pattern.holdInSeconds > 0) add(BreathPhase.HOLD to pattern.holdInSeconds)
+                    add(BreathPhase.EXHALE to pattern.exhaleSeconds)
+                    if (pattern.holdOutSeconds > 0) add(BreathPhase.REST to pattern.holdOutSeconds)
+                }
+                for ((phase, seconds) in phases) {
+                    val totalMs = (seconds * 1000L).coerceAtLeast(1000L)
+                    var elapsedMs = 0L
+                    while (isActive && elapsedMs < totalMs) {
+                        val progress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                        val remaining = (((totalMs - elapsedMs) + 999L) / 1000L).toInt().coerceAtLeast(1)
+                        _breathState.value = _breathState.value.copy(
+                            pattern = pattern,
+                            isRunning = true,
+                            phase = phase,
+                            phaseRemainingSeconds = remaining,
+                            phaseProgress = progress,
+                            completedCycles = cycles
+                        )
+                        delay(stepMs)
+                        elapsedMs += stepMs
+                    }
+                }
+                cycles += 1
+            }
+        }
+    }
+
+    fun stopBreathReset() {
+        breathJob?.cancel()
+        breathJob = null
+        val current = _breathState.value
+        _breathState.value = current.copy(
+            isRunning = false,
+            phase = BreathPhase.READY,
+            phaseRemainingSeconds = 0,
+            phaseProgress = 0f
+        )
+    }
+
+    // --- Synthesized Ambient Focus Soundscapes ---
+
+    fun selectSoundscapeTrack(track: SoundscapeTrack) {
+        repository.selectSoundscapeTrack(track)
+    }
+
+    fun toggleSoundscapePlayback() {
+        repository.toggleSoundscapePlayback()
+    }
+
+    fun setSoundscapeVolume(volume: Float) {
+        repository.setSoundscapeVolume(volume)
+    }
+
+    fun setSoundscapeSyncWithSession(sync: Boolean) {
+        repository.setSoundscapeSyncWithSession(sync)
     }
 }

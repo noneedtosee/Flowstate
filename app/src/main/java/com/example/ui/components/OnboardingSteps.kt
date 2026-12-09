@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -56,6 +57,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,17 +65,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppCategory
@@ -115,13 +120,42 @@ internal fun OnboardingWelcomeStep() {
                 .fillMaxWidth()
                 .height(180.dp)
         ) {
+            val heroContext = LocalContext.current
+            val heroBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = heroContext) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                        BitmapFactory.decodeResource(
+                            heroContext.resources,
+                            R.drawable.img_onboarding_hero,
+                            opts
+                        )?.asImageBitmap()
+                    }.getOrNull()
+                }
+            }
             Box(modifier = Modifier.fillMaxSize()) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_onboarding_hero),
-                    contentDescription = "Flowstate calm focus shield illustration",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (heroBitmap != null) {
+                    Image(
+                        bitmap = heroBitmap!!,
+                        contentDescription = "Flowstate calm focus shield illustration",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        AccentTealSoft,
+                                        OpalGlassCardElevated,
+                                        MonoPureBlack
+                                    )
+                                )
+                            )
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -145,12 +179,11 @@ internal fun OnboardingWelcomeStep() {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CALM ATTENTION // OLED",
+                            text = "Calm Attention",
                             color = AccentTeal,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
@@ -903,17 +936,17 @@ private fun OnboardingAppPickerRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            app.isBlocked -> AccentTeal
-                            app.isDistracting -> AccentAmber
-                            else -> MonoDim
-                        }
-                    )
+            AppPackageIcon(
+                packageName = app.packageName,
+                appName = app.appName,
+                size = 36.dp,
+                cornerRadius = 10.dp,
+                badgeColor = when {
+                    app.isBlocked -> AccentTeal
+                    app.isDistracting -> AccentAmber
+                    else -> MonoSilver
+                },
+                showStatusDot = app.isBlocked
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {

@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,24 +25,28 @@ import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.compat.SystemPermissionsStatus
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
@@ -55,11 +59,13 @@ import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsAndSyncDialog(
     permissionsStatus: SystemPermissionsStatus,
@@ -71,26 +77,28 @@ fun SettingsAndSyncDialog(
     onOpenCloudSync: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = LocalHapticFeedback.current
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        containerColor = MonoVoid,
+        contentColor = MonoPureWhite,
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { OpalSheetDragHandle() }
     ) {
-        OpalGlassSurface(
-            elevated = true,
-            highlighted = true,
-            shape = RoundedCornerShape(26.dp),
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 520.dp)
-                .testTag("settings_sync_dialog")
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp)
+                .testTag("settings_sync_dialog"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -208,6 +216,7 @@ fun SettingsAndSyncDialog(
                                     .weight(1f)
                                     .height(48.dp)
                                     .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onSetDailyFocusGoalMinutes(goalMins)
                                     }
                                     .background(
@@ -226,14 +235,14 @@ fun SettingsAndSyncDialog(
                                     color = if (isSelected) MonoPureBlack else MonoPureWhite,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    fontFamily = PrecisionMono
+                                    fontFamily = PrecisionMono,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
                                 )
                             }
                         }
                     }
                 }
             }
-        }
     }
 }
 

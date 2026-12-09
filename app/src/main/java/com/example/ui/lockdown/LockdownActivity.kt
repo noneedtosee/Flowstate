@@ -15,6 +15,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,14 +36,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,9 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,13 +76,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.example.compat.OreoCompat
 import com.example.data.OpalRepository
+import com.example.model.AmbientSoundscapeState
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalFocusGemVisual
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalPrimaryPillButton
-import com.example.ui.components.OpalTimerDial
+import com.example.ui.components.formatEndTimeClock
+import com.example.ui.components.opalSpringClickable
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -86,11 +96,13 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.OpalActiveBorderBrush
-import com.example.ui.theme.OpalGlassCard
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
 
@@ -109,6 +121,7 @@ class LockdownActivity : ComponentActivity() {
             ApexFocusTheme {
                 val session by repository.focusSession.collectAsState()
                 val focusProgress by repository.focusProgress.collectAsState()
+                val soundscapeState by repository.soundscapeState.collectAsState()
                 val isPowerSaveMode by repository.isPowerSaveMode.collectAsState()
 
                 // Timer updates arrive from OpalRepository's screen-aware 1Hz ticker (no duplicate polling loop).
@@ -148,8 +161,10 @@ class LockdownActivity : ComponentActivity() {
                 } else {
                     LockdownActiveScreen(
                         session = session,
-                        focusProgress = focusProgress,
+                        soundscapeState = soundscapeState,
                         isPowerSaveMode = isPowerSaveMode,
+                        onToggleSoundscape = { repository.toggleSoundscapePlayback() },
+                        onCycleSoundscapeTrack = { repository.cycleSoundscapeTrack() },
                         onEmergencyExit = {
                             exitLockTaskSafely()
                             repository.stopFocusSession()
@@ -259,12 +274,27 @@ class LockdownActivity : ComponentActivity() {
 @Composable
 private fun LockdownActiveScreen(
     session: FocusSession,
-    focusProgress: FocusProgressState,
+    soundscapeState: AmbientSoundscapeState,
     isPowerSaveMode: Boolean,
+    onToggleSoundscape: () -> Unit,
+    onCycleSoundscapeTrack: () -> Unit,
     onEmergencyExit: () -> Unit
 ) {
     var isHoldingExit by remember { mutableStateOf(false) }
     var holdProgress by remember { mutableFloatStateOf(0f) }
+    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+
+    val unlockTargetMillis = remember(session.stintEndTimeMillis, session.remainingSeconds) {
+        if (session.stintEndTimeMillis > 0L) {
+            session.stintEndTimeMillis
+        } else {
+            System.currentTimeMillis() + session.remainingSeconds.coerceAtLeast(0) * 1000L
+        }
+    }
+    val unlockClockText = remember(unlockTargetMillis / 60_000L, session.remainingSeconds) {
+        formatEndTimeClock(unlockTargetMillis, context)
+    }
 
     LaunchedEffect(isHoldingExit) {
         if (isHoldingExit) {
@@ -275,6 +305,7 @@ private fun LockdownActiveScreen(
                 val fraction = (elapsed.toFloat() / holdDurationMs.toFloat()).coerceIn(0f, 1f)
                 holdProgress = fraction
                 if (fraction >= 1f) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onEmergencyExit()
                     break
                 }
@@ -300,253 +331,380 @@ private fun LockdownActiveScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Lock Status Pill
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OpalGlassSurface(
-                    elevated = true,
-                    highlighted = true,
-                    shape = RoundedCornerShape(22.dp)
+            // Top Minimal Sanctuary Beacon Pill
+            OpalGlassSurface(
+                elevated = true,
+                highlighted = true,
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(AccentTeal)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Lockdown Active",
+                        tint = AccentTeal,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Lockdown Active • ${session.mode.title}",
+                        color = MonoPureWhite,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
+                    )
+                }
+            }
+
+            // Centered Floating 3D Gem + Tabular Countdown + Exact Unlock Clock
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(176.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val ringStroke = 3.2.dp.toPx()
+                        val sweep = (1f - session.progress).coerceIn(0f, 1f) * 360f
+                        drawCircle(
+                            color = MonoBorderHairline.copy(alpha = 0.65f),
+                            style = Stroke(width = ringStroke)
+                        )
+                        if (sweep > 0.5f) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    0.0f to AccentTeal,
+                                    0.5f to OpalViolet,
+                                    1.0f to AccentTeal
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                style = Stroke(width = ringStroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+
+                    OpalFocusGemVisual(
+                        isSessionActive = true,
+                        isPowerSaveMode = isPowerSaveMode,
+                        size = 116.dp,
+                        showPedestal = true
+                    )
+                }
+
+                Text(
+                    text = session.formattedRemaining,
+                    color = MonoPureWhite,
+                    fontSize = 54.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono,
+                    letterSpacing = 2.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.testTag("lockdown_remaining_label")
+                )
+
+                Surface(
+                    color = OpalGlassCardElevated,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(0.85.dp, OpalSpecularBorderBrush),
+                    modifier = Modifier.testTag("lockdown_unlock_time_pill")
+                ) {
+                    Text(
+                        text = "Unlocks at $unlockClockText",
+                        color = AccentTeal,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
+                    )
+                }
+
+                // Slim session completion hairline
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.58f)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(MonoSurfaceElevated)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(session.progress.coerceIn(0.03f, 1f))
+                            .background(OpalPrismLinearBrush)
+                    )
+                }
+
+                if (session.releaseLockdownOnCall || session.releaseLockdownOnWhatsApp) {
+                    val permStatus = remember(session.isRunning) { OreoCompat.checkAllPermissions(context) }
+                    val whatsAppReady = permStatus.hasNotificationListenerPermission || permStatus.isAccessibilityEnabled
+                    val badgeLabel = when {
+                        session.releaseLockdownOnCall && session.releaseLockdownOnWhatsApp && whatsAppReady ->
+                            "CALL & WHATSAPP UNLOCK ARMED"
+                        session.releaseLockdownOnCall ->
+                            "CALL AUTO-UNLOCK ARMED"
+                        whatsAppReady ->
+                            "WHATSAPP UNLOCK ARMED"
+                        else ->
+                            "ENABLE NOTIF ACCESS FOR WHATSAPP"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AccentAmberSoft)
+                            .border(0.65.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(AccentTeal)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Phone Locked",
-                            tint = AccentTeal,
-                            modifier = Modifier.size(14.dp)
+                            imageVector = Icons.Default.Call,
+                            contentDescription = badgeLabel,
+                            tint = AccentAmber,
+                            modifier = Modifier.size(12.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "DEVICE LOCKDOWN ACTIVE // REMAINING TIME",
-                            color = MonoPureWhite,
-                            fontSize = 10.sp,
+                            text = badgeLabel,
+                            color = AccentAmber,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 0.9.sp
+                            fontFamily = PrecisionMono
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = session.sessionName,
-                    color = MonoPureWhite,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = EditorialSans,
-                    textAlign = TextAlign.Center
-                )
             }
 
-            // Center Dial & Smoked Glass Telemetry
+            // Bottom Sanctuary Dock: Shared Soundscape Play/Pause Pill + 3s Hold-to-Exit / Strict Seal
             Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                OpalTimerDial(
-                    session = session,
-                    size = 240,
-                    isPowerSaveMode = isPowerSaveMode
-                )
-
                 OpalGlassSurface(
                     elevated = true,
-                    highlighted = true,
-                    shape = RoundedCornerShape(22.dp),
+                    highlighted = soundscapeState.isPlaying,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "${session.formattedRemaining} UNTIL DEVICE UNLOCKS",
-                            color = AccentTeal,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 0.8.sp,
-                            modifier = Modifier.testTag("lockdown_remaining_label")
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Unlocks automatically when focus session completes. Turning your screen off and on displays this live countdown.",
-                            color = MonoSilver,
-                            fontSize = 12.sp,
-                            fontFamily = EditorialSans,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 17.sp
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
                         Row(
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            modifier = Modifier.fillMaxWidth()
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleSoundscape()
+                                }
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .testTag("lockdown_soundscape_toggle")
                         ) {
-                            LockdownMetaPill(
-                                label = "INTENSITY",
-                                value = focusProgress.currentIntensity.displayName.uppercase(),
-                                accent = AccentTeal
-                            )
-                            LockdownMetaPill(
-                                label = "MODE",
-                                value = session.mode.title.uppercase(),
-                                accent = MonoSilver
-                            )
-                            LockdownMetaPill(
-                                label = "CURFEW",
-                                value = if (session.isDeepFocus) "STRICT" else "BALANCED",
-                                accent = MonoPureWhite
-                            )
-                        }
-
-                        if (session.releaseLockdownOnCall || session.releaseLockdownOnWhatsApp) {
-                            val context = LocalContext.current
-                            val permStatus = remember(session.isRunning) { OreoCompat.checkAllPermissions(context) }
-                            val whatsAppReady = permStatus.hasNotificationListenerPermission || permStatus.isAccessibilityEnabled
-                            val badgeLabel = when {
-                                session.releaseLockdownOnCall && session.releaseLockdownOnWhatsApp && whatsAppReady ->
-                                    "AUTO-UNLOCKS ON CALL & WHATSAPP"
-                                session.releaseLockdownOnCall && session.releaseLockdownOnWhatsApp ->
-                                    "CALL UNLOCK ON • ENABLE NOTIF ACCESS FOR WHATSAPP"
-                                session.releaseLockdownOnCall ->
-                                    "AUTO-UNLOCKS ON INCOMING CALL"
-                                whatsAppReady ->
-                                    "AUTO-UNLOCKS ON WHATSAPP"
-                                else ->
-                                    "ENABLE NOTIF ACCESS FOR WHATSAPP UNLOCK"
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(AccentAmberSoft)
-                                    .border(0.65.dp, AccentAmber.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated)
+                                    .border(
+                                        width = 0.8.dp,
+                                        brush = if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                        shape = CircleShape
+                                    )
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Call,
-                                    contentDescription = badgeLabel,
-                                    tint = AccentAmber,
-                                    modifier = Modifier.size(12.dp)
+                                    imageVector = if (soundscapeState.isPlaying) {
+                                        Icons.Default.Pause
+                                    } else {
+                                        Icons.Default.PlayArrow
+                                    },
+                                    contentDescription = if (soundscapeState.isPlaying) {
+                                        "Pause Soundscape"
+                                    } else {
+                                        "Play Soundscape"
+                                    },
+                                    tint = if (soundscapeState.isPlaying) AccentTeal else MonoPureWhite,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Column {
                                 Text(
-                                    text = badgeLabel,
-                                    color = AccentAmber,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
+                                    text = soundscapeState.selectedTrack.title,
+                                    color = MonoPureWhite,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = if (soundscapeState.isPlaying) "Soundscape Playing" else "Tap to play ambient sound",
+                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoMuted,
+                                    fontSize = 11.sp,
+                                    fontFamily = EditorialSans
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCycleSoundscapeTrack()
+                                }
+                                .testTag("lockdown_soundscape_next")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.GraphicEq,
+                                    contentDescription = "Cycle Soundscape Track",
+                                    tint = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = soundscapeState.selectedTrack.badge,
+                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
                                     fontFamily = PrecisionMono
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            // Bottom Lock Enforcement Section
-            if (session.isDeepFocus) {
-                OpalGlassSurface(
-                    elevated = true,
-                    highlighted = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("lockdown_strict_banner")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                if (session.isDeepFocus) {
+                    OpalGlassSurface(
+                        elevated = true,
+                        highlighted = true,
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("lockdown_strict_banner")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Strict Lock",
-                            tint = AccentTeal,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "STRICT CURFEW ENGAGED — UNLOCKS AT 00:00",
-                            color = MonoPureWhite,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 0.8.sp
-                        )
-                    }
-                }
-            } else {
-                // Deliberate 3-second hold-to-exit for Balanced Lockdown
-                val borderColor by animateColorAsState(
-                    targetValue = if (isHoldingExit) AccentAmber else MonoBorderHairline,
-                    label = "hold_border"
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(OpalGlassCardElevated)
-                        .border(0.9.dp, borderColor, RoundedCornerShape(16.dp))
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = {
-                                    isHoldingExit = true
-                                    tryAwaitRelease()
-                                    isHoldingExit = false
-                                }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = "Strict Lock",
+                                tint = AccentTeal,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "STRICT CURFEW • UNLOCKS AT $unlockClockText",
+                                color = MonoPureWhite,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 0.8.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
                         }
-                        .testTag("lockdown_emergency_exit_button"),
-                    contentAlignment = Alignment.CenterStart
-                ) {
+                    }
+                } else {
+                    val borderColor by animateColorAsState(
+                        targetValue = if (isHoldingExit) AccentAmber else MonoBorderHairline,
+                        label = "hold_border"
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(holdProgress)
-                            .background(AccentAmber.copy(alpha = 0.32f))
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(OpalGlassCardElevated)
+                            .border(0.9.dp, borderColor, RoundedCornerShape(18.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        isHoldingExit = true
+                                        tryAwaitRelease()
+                                        isHoldingExit = false
+                                    }
+                                )
+                            }
+                            .testTag("lockdown_emergency_exit_button"),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.LockOpen,
-                            contentDescription = "Hold for Emergency Exit",
-                            tint = if (isHoldingExit) AccentAmber else MonoSilver,
-                            modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(holdProgress)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            AccentAmber.copy(alpha = 0.25f),
+                                            AccentAmber.copy(alpha = 0.45f)
+                                        )
+                                    )
+                                )
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isHoldingExit) {
-                                "HOLDING TO UNLOCK... ${(holdProgress * 100).toInt()}%"
-                            } else {
-                                "HOLD 3s FOR EMERGENCY UNLOCK"
-                            },
-                            color = if (isHoldingExit) AccentAmber else MonoSilver,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LockOpen,
+                                contentDescription = "Hold 3s to Exit Lockdown",
+                                tint = if (isHoldingExit) AccentAmber else MonoSilver,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isHoldingExit) {
+                                    "HOLDING TO UNLOCK... ${(holdProgress * 100).toInt()}%"
+                                } else {
+                                    "HOLD 3s TO EXIT LOCKDOWN"
+                                },
+                                color = if (isHoldingExit) AccentAmber else MonoSilver,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
                     }
                 }
             }
@@ -597,12 +755,11 @@ private fun LockdownCompletedScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "SESSION COMPLETE // DEVICE UNLOCKED",
+                        text = "Session Complete • Phone Unlocked",
                         color = MonoPureWhite,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 0.9.sp
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
@@ -648,27 +805,20 @@ private fun LockdownCompletedScreen(
                             .padding(20.dp)
                     ) {
                         Text(
-                            text = "+${session.lastEarnedPoints} FOCUS PTS",
+                            text = "${session.durationMinutes} min focused",
                             color = AccentTeal,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono,
+                            style = TextStyle(fontFeatureSettings = "tnum")
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "${session.durationMinutes} min ${session.mode.title} • ${focusProgress.currentIntensity.displayName} (${focusProgress.currentIntensity.code})",
+                            text = "${session.mode.title} • ${focusProgress.currentIntensity.displayName} Depth",
                             color = MonoSilver,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontFamily = EditorialSans,
                             textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Lifetime Total: ${focusProgress.careerPoints} PTS",
-                            color = MonoPureWhite,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
                         )
                     }
                 }
@@ -690,38 +840,13 @@ private fun LockdownCompletedScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "UNLOCK DEVICE & RETURN HOME",
+                    text = "Unlock Device & Return Home",
                     color = MonoPureBlack,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = EditorialSans
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LockdownMetaPill(
-    label: String,
-    value: String,
-    accent: Color
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            color = MonoMuted,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = PrecisionMono
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            color = accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = PrecisionMono
-        )
     }
 }

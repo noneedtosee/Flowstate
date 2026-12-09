@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,16 +22,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhonelinkLock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -51,17 +56,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
+import com.example.model.AmbientSoundscapeState
+import com.example.model.BreathPattern
+import com.example.model.DailyIntentionEntry
 import com.example.model.FocusIntensity
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
+import com.example.model.GuidedBreathState
 import com.example.model.SessionMode
+import com.example.model.SoundscapeTrack
+import com.example.ui.components.AmbientSoundscapeDeck
+import com.example.ui.components.FocusTabIntentionBanner
+import com.example.ui.components.GuidedBreathCard
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.OpalTimerDial
@@ -98,6 +113,15 @@ fun TimerTab(
     onEnterLockdown: () -> Unit = {},
     onReEnableLockdown: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
+    todayIntention: DailyIntentionEntry = DailyIntentionEntry(),
+    breathState: GuidedBreathState = GuidedBreathState(),
+    soundscapeState: AmbientSoundscapeState = AmbientSoundscapeState(),
+    onSelectBreathPattern: (BreathPattern) -> Unit = {},
+    onToggleBreathReset: () -> Unit = {},
+    onSelectSoundscapeTrack: (SoundscapeTrack) -> Unit = {},
+    onToggleSoundscapePlay: () -> Unit = {},
+    onSetSoundscapeVolume: (Float) -> Unit = {},
+    onToggleSoundscapeSync: (Boolean) -> Unit = {},
     isPowerSaveMode: Boolean = false,
     dialSize: Int = 220,
     modifier: Modifier = Modifier
@@ -108,7 +132,9 @@ fun TimerTab(
     var isLockdownMode by remember { mutableStateOf(true) }
     var releaseLockdownOnCall by remember { mutableStateOf(true) }
     var releaseLockdownOnWhatsApp by remember { mutableStateOf(true) }
+    var isGuardrailsExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
 
     val phonePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -207,7 +233,7 @@ fun TimerTab(
             }
         }
 
-        // Central Chronograph Dial
+        // Central Chronograph Dial + Precision Presets & +/- 1m Steppers
         OpalStaggeredReveal(index = 1) {
             OpalGlassSurface(
                 shape = RoundedCornerShape(24.dp),
@@ -219,18 +245,143 @@ fun TimerTab(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 22.dp, horizontal = 16.dp),
+                        .padding(vertical = 18.dp, horizontal = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     OpalTimerDial(
                         session = focusSession,
                         size = dialSize,
                         previewMinutes = selectedMinutes,
+                        previewMode = selectedMode,
+                        onMinutesChanged = { selectedMinutes = it },
                         isPowerSaveMode = isPowerSaveMode
                     )
 
+                    if (!focusSession.isRunning && !focusSession.isPaused) {
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val canDecrement = selectedMinutes > 5
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .height(48.dp)
+                                    .opalSpringClickable(
+                                        enabled = canDecrement,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedMinutes = (selectedMinutes - 1).coerceAtLeast(5)
+                                    }
+                                    .background(
+                                        color = if (canDecrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .border(
+                                        width = 0.8.dp,
+                                        brush = OpalSpecularBorderBrush,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .testTag("timer_minus_1m_button")
+                            ) {
+                                Text(
+                                    text = "-1m",
+                                    color = if (canDecrement) AccentTeal else MonoMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+
+                            presetDurations.forEach { minutes ->
+                                val isSelected = selectedMinutes == minutes
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedMinutes = minutes
+                                        }
+                                        .background(
+                                            brush = if (isSelected) {
+                                                Brush.horizontalGradient(listOf(MonoPureWhite, MonoOffWhite))
+                                            } else {
+                                                Brush.horizontalGradient(listOf(MonoSurfaceElevated, MonoSurfaceElevated))
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            0.8.dp,
+                                            if (isSelected) MonoPureWhite else MonoBorderHairline,
+                                            RoundedCornerShape(12.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${minutes}m",
+                                        color = if (isSelected) MonoPureBlack else MonoSilver,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                                        fontFamily = PrecisionMono
+                                    )
+                                }
+                            }
+
+                            val canIncrement = selectedMinutes < 120
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(50.dp)
+                                    .height(48.dp)
+                                    .opalSpringClickable(
+                                        enabled = canIncrement,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedMinutes = (selectedMinutes + 1).coerceAtMost(120)
+                                    }
+                                    .background(
+                                        color = if (canIncrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .border(
+                                        width = 0.8.dp,
+                                        brush = OpalSpecularBorderBrush,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .testTag("timer_plus_1m_button")
+                            ) {
+                                Text(
+                                    text = "+1m",
+                                    color = if (canIncrement) AccentTeal else MonoMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (selectedMinutes !in presetDurations) {
+                                "Custom ${selectedMinutes}m • Drag ring or tap ±1m"
+                            } else {
+                                "Drag ring for 5m snaps • Tap ±1m for exact min"
+                            },
+                            color = if (selectedMinutes !in presetDurations) AccentTeal else MonoMuted,
+                            fontSize = 11.sp,
+                            fontFamily = EditorialSans
+                        )
+                    }
+
                     if (focusSession.isRunning) {
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         OpalGlassSurface(
                             shape = RoundedCornerShape(12.dp),
                             elevated = true,
@@ -271,7 +422,7 @@ fun TimerTab(
             }
         }
 
-        // Strategy & Configuration Card when idle
+        // Compact Mode & Depth Selector when idle
         if (!focusSession.isRunning) {
             OpalStaggeredReveal(index = 2) {
                 OpalGlassSurface(
@@ -279,170 +430,92 @@ fun TimerTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Focus Mode Selector
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Session mode",
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = EditorialSans
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val modeRows = remember { SessionMode.values().toList().chunked(2) }
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                modeRows.forEach { rowModes ->
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        rowModes.forEach { mode ->
-                                            val isSelected = selectedMode == mode
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .height(48.dp)
-                                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                                        selectedMode = mode
-                                                    }
-                                                    .background(
-                                                        color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
-                                                        shape = RoundedCornerShape(12.dp)
-                                                    )
-                                                    .border(
-                                                        width = if (isSelected) 1.dp else 0.7.dp,
-                                                        brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                                        shape = RoundedCornerShape(12.dp)
-                                                    )
-                                                    .testTag("session_mode_${mode.name.lowercase()}")
-                                            ) {
-                                                Text(
-                                                    text = mode.title,
-                                                    color = if (isSelected) AccentTeal else MonoPureWhite,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                                    fontFamily = EditorialSans
-                                                )
-                                            }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            SessionMode.values().forEach { mode ->
+                                val isSelected = selectedMode == mode
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedMode = mode
                                         }
-                                    }
+                                        .background(
+                                            color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            width = if (isSelected) 1.dp else 0.7.dp,
+                                            brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .padding(horizontal = 14.dp)
+                                        .testTag("session_mode_${mode.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = mode.title,
+                                        color = if (isSelected) AccentTeal else MonoPureWhite,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontFamily = EditorialSans
+                                    )
                                 }
                             }
                         }
 
                         HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
 
-                        // Focus Intensity Selector
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Focus depth",
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = EditorialSans
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                FocusIntensity.values().forEach { intensity ->
-                                    val isSelected = focusProgress.currentIntensity == intensity
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                                onSetFocusIntensity(intensity)
-                                            }
-                                            .background(
-                                                color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                            .border(
-                                                width = if (isSelected) 1.dp else 0.75.dp,
-                                                brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(vertical = 6.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Text(
-                                                text = intensity.displayName,
-                                                color = if (isSelected) AccentTeal else MonoPureWhite,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = EditorialSans
-                                            )
-                                            Text(
-                                                text = intensity.code,
-                                                color = if (isSelected) AccentTeal.copy(alpha = 0.8f) else MonoMuted,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                fontFamily = PrecisionMono
-                                            )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            FocusIntensity.values().forEach { intensity ->
+                                val isSelected = focusProgress.currentIntensity == intensity
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSetFocusIntensity(intensity)
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
-
-                        // Duration Presets
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Duration",
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = EditorialSans
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                presetDurations.forEach { minutes ->
-                                    val isSelected = selectedMinutes == minutes
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                                selectedMinutes = minutes
-                                            }
-                                            .background(
-                                                brush = if (isSelected) {
-                                                    Brush.horizontalGradient(listOf(MonoPureWhite, MonoOffWhite))
-                                                } else {
-                                                    Brush.horizontalGradient(listOf(MonoSurfaceElevated, MonoSurfaceElevated))
-                                                },
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
-                                            .border(
-                                                0.8.dp,
-                                                if (isSelected) MonoPureWhite else MonoBorderHairline,
-                                                RoundedCornerShape(12.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
+                                        .background(
+                                            color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .border(
+                                            width = if (isSelected) 1.dp else 0.75.dp,
+                                            brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
-                                            text = "${minutes}m",
-                                            color = if (isSelected) MonoPureBlack else MonoSilver,
+                                            text = intensity.displayName,
+                                            color = if (isSelected) AccentTeal else MonoPureWhite,
                                             fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = EditorialSans
+                                        )
+                                        Text(
+                                            text = intensity.code,
+                                            color = if (isSelected) AccentTeal.copy(alpha = 0.8f) else MonoMuted,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
                                             fontFamily = PrecisionMono
                                         )
                                     }
@@ -453,7 +526,25 @@ fun TimerTab(
                 }
             }
 
-            // Unified Guardrails Card (Lockdown + Auto-Unlock Exceptions + Strict Curfew)
+            // Expandable Guardrails Accordion (Lockdown + Auto-Unlock Exceptions + Strict Curfew)
+            val missingCallPerm = isLockdownMode && releaseLockdownOnCall && !permissionsStatus.hasPhoneStatePermission
+            val missingWaPerm = isLockdownMode && releaseLockdownOnWhatsApp && !permissionsStatus.hasNotificationListenerPermission
+            val guardrailSummary = buildString {
+                append(if (isLockdownMode) "Lockdown ON" else "App Shield")
+                append(" • ")
+                append(if (isDeepFocus) "Strict" else "Balanced")
+                if (isLockdownMode && (releaseLockdownOnCall || releaseLockdownOnWhatsApp)) {
+                    append(" • ")
+                    append(
+                        when {
+                            releaseLockdownOnCall && releaseLockdownOnWhatsApp -> "Call & WhatsApp"
+                            releaseLockdownOnCall -> "Call Unlock"
+                            else -> "WhatsApp"
+                        }
+                    )
+                }
+            }
+
             OpalStaggeredReveal(index = 3) {
                 OpalGlassSurface(
                     shape = RoundedCornerShape(20.dp),
@@ -461,16 +552,88 @@ fun TimerTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "Guardrails",
-                            color = MonoMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isGuardrailsExpanded = !isGuardrailsExpanded
+                                }
+                                .padding(vertical = 2.dp)
+                                .testTag("guardrails_expand_toggle")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isLockdownMode) AccentTealSoft else MonoSurfaceElevated)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = "Guardrails",
+                                        tint = if (isLockdownMode) AccentTeal else MonoSilver,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Guardrails",
+                                            color = MonoPureWhite,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = EditorialSans
+                                        )
+                                        if (missingCallPerm || missingWaPerm) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AccentAmber)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = guardrailSummary,
+                                        color = if (isLockdownMode) AccentTeal else MonoMuted,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = EditorialSans
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = if (isGuardrailsExpanded) {
+                                    Icons.Default.KeyboardArrowUp
+                                } else {
+                                    Icons.Default.KeyboardArrowDown
+                                },
+                                contentDescription = if (isGuardrailsExpanded) "Collapse Guardrails" else "Expand Guardrails",
+                                tint = MonoSilver,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = isGuardrailsExpanded,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider(color = MonoBorderHairline, thickness = 0.6.dp)
 
                         // Phone Lockdown Mode Toggle
                         Row(
@@ -781,6 +944,8 @@ fun TimerTab(
                                 )
                             )
                         }
+                            }
+                        }
                     }
                 }
             }
@@ -857,10 +1022,10 @@ fun TimerTab(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "RESUME",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            text = "Resume",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
                         )
                     }
                 } else {
@@ -870,7 +1035,7 @@ fun TimerTab(
                             containerColor = MonoSurfaceElevated,
                             contentColor = MonoPureWhite
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -884,10 +1049,10 @@ fun TimerTab(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "PAUSE",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            text = "Pause",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
                         )
                     }
                 }
@@ -898,7 +1063,7 @@ fun TimerTab(
                         contentColor = MonoPureWhite
                     ),
                     border = BorderStroke(1.dp, MonoBorderStrong),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -912,10 +1077,10 @@ fun TimerTab(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "END SESSION",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        text = "End Session",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
@@ -947,14 +1112,14 @@ fun TimerTab(
                         Column {
                             Text(
                                 text = if (isWhatsApp) {
-                                    "LOCKDOWN TURNED OFF FOR WHATSAPP"
+                                    "Lockdown paused for WhatsApp"
                                 } else {
-                                    "LOCKDOWN TURNED OFF FOR CALL"
+                                    "Lockdown paused for call"
                                 },
                                 color = AccentAmber,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -992,10 +1157,10 @@ fun TimerTab(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "RE-ENABLE PHONE LOCKDOWN",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        text = "Re-enable Phone Lockdown",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
                     )
                 }
             } else if (focusSession.isLockdownMode) {
@@ -1019,13 +1184,32 @@ fun TimerTab(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "ENTER PHONE LOCKDOWN",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        text = "Enter Phone Lockdown",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
         }
+
+        // Integrated Focus Tools: Intention Anchor, Breath Reset, & Ambient Soundscapes
+        FocusTabIntentionBanner(entry = todayIntention)
+
+        GuidedBreathCard(
+            breathState = breathState,
+            onSelectPattern = onSelectBreathPattern,
+            onTogglePlay = onToggleBreathReset,
+            isPowerSaveMode = isPowerSaveMode
+        )
+
+        AmbientSoundscapeDeck(
+            soundscapeState = soundscapeState,
+            onSelectTrack = onSelectSoundscapeTrack,
+            onTogglePlay = onToggleSoundscapePlay,
+            onVolumeChange = onSetSoundscapeVolume,
+            onToggleSyncWithSession = onToggleSoundscapeSync,
+            isPowerSaveMode = isPowerSaveMode
+        )
     }
 }

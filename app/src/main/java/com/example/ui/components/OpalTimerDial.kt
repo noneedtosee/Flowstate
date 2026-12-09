@@ -13,6 +13,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,11 +43,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.text.format.DateFormat
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import com.example.model.FocusSession
+import com.example.model.SessionMode
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -63,9 +79,23 @@ import com.example.ui.theme.OpalSapphire
 import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
+import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+
+internal fun formatEndTimeClock(targetMillis: Long, context: Context): String {
+    return try {
+        DateFormat.getTimeFormat(context).format(Date(targetMillis))
+    } catch (_: Throwable) {
+        java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(targetMillis))
+    }
+}
 
 @Composable
 fun OpalTimerDial(
@@ -73,12 +103,48 @@ fun OpalTimerDial(
     modifier: Modifier = Modifier,
     size: Int = 220,
     previewMinutes: Int = session.durationMinutes,
+    previewMode: SessionMode = session.mode,
+    minMinutes: Int = 5,
+    maxMinutes: Int = 120,
+    onMinutesChanged: ((Int) -> Unit)? = null,
+    showEndTimeReadout: Boolean = true,
     isPowerSaveMode: Boolean = false
 ) {
-    val progress = session.progress
+    val isInteractive = !session.isRunning && !session.isPaused && onMinutesChanged != null
+    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val currentMinutesCallback by rememberUpdatedState(onMinutesChanged)
+    val currentPreviewMinutes by rememberUpdatedState(previewMinutes)
+
+    var idleClockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(session.isRunning, session.isPaused, previewMinutes) {
+        idleClockMillis = System.currentTimeMillis()
+        if (!session.isRunning && !session.isPaused) {
+            while (true) {
+                delay(15_000L)
+                idleClockMillis = System.currentTimeMillis()
+            }
+        }
+    }
+
+    val projectedEndTimeMillis = when {
+        session.isRunning && !session.isPaused && session.stintEndTimeMillis > 0L -> session.stintEndTimeMillis
+        session.isRunning || session.isPaused -> System.currentTimeMillis() + session.remainingSeconds.coerceAtLeast(0) * 1000L
+        else -> idleClockMillis + previewMinutes.coerceAtLeast(1) * 60_000L
+    }
+    val projectedEndTimeText = remember(projectedEndTimeMillis / 60_000L, session.remainingSeconds, previewMinutes) {
+        formatEndTimeClock(projectedEndTimeMillis, context)
+    }
+    val displayedModeTitle = if (session.isRunning || session.isPaused) session.mode.title else previewMode.title
+
+    val idleTargetProgress = remember(previewMinutes, minMinutes, maxMinutes) {
+        val span = (maxMinutes - minMinutes).coerceAtLeast(1).toFloat()
+        ((previewMinutes - minMinutes).toFloat() / span).coerceIn(0.03f, 1f)
+    }
+    val progress = if (session.isRunning || session.isPaused) session.progress else (1f - idleTargetProgress)
     val animatedProgress by animateFloatAsState(
         targetValue = progress,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isInteractive) 110 else 320, easing = FastOutSlowInEasing),
         label = "timer_progress"
     )
 
@@ -131,6 +197,46 @@ fun OpalTimerDial(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size.dp)
+            .pointerInput(isInteractive, minMinutes, maxMinutes) {
+                if (!isInteractive) return@pointerInput
+                val centerX = this.size.width / 2f
+                val centerY = this.size.height / 2f
+                val outerR = minOf(centerX, centerY)
+
+                fun pointToMinutes(pos: Offset): Int {
+                    val dx = pos.x - centerX
+                    val dy = pos.y - centerY
+                    val clockwiseDeg = ((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat() + 450f) % 360f
+                    val span = (maxMinutes - minMinutes).coerceAtLeast(5)
+                    val raw = minMinutes + (clockwiseDeg / 360f) * span
+                    val stepped = ((raw / 5f).roundToInt() * 5).coerceIn(minMinutes, maxMinutes)
+                    return stepped
+                }
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val dist = hypot(down.position.x - centerX, down.position.y - centerY)
+                    if (dist < outerR * 0.34f || dist > outerR * 1.25f) {
+                        return@awaitEachGesture
+                    }
+                    var lastSent = currentPreviewMinutes
+                    val initialSnap = pointToMinutes(down.position)
+                    if (initialSnap != lastSent) {
+                        lastSent = initialSnap
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentMinutesCallback?.invoke(initialSnap)
+                    }
+                    drag(down.id) { change ->
+                        change.consume()
+                        val nextSnap = pointToMinutes(change.position)
+                        if (nextSnap != lastSent) {
+                            lastSent = nextSnap
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentMinutesCallback?.invoke(nextSnap)
+                        }
+                    }
+                }
+            }
             .testTag("timer_dial")
     ) {
         Canvas(modifier = Modifier.size(size.dp)) {
@@ -248,15 +354,23 @@ fun OpalTimerDial(
 
                 val tipColor = if (session.isPaused) AccentAmber else OpalMint
                 drawCircle(
-                    color = tipColor.copy(alpha = 0.28f + 0.16f * breathPhase),
-                    radius = (6.5f + 2.0f * breathPhase).dp.toPx(),
+                    color = tipColor.copy(alpha = if (isInteractive) 0.42f else (0.28f + 0.16f * breathPhase)),
+                    radius = (if (isInteractive) 10.5f else (6.5f + 2.0f * breathPhase)).dp.toPx(),
                     center = headCenter
                 )
                 drawCircle(
                     color = MonoPureWhite,
-                    radius = 3.5.dp.toPx(),
+                    radius = (if (isInteractive) 5.5f else 3.5f).dp.toPx(),
                     center = headCenter
                 )
+                if (isInteractive) {
+                    drawCircle(
+                        color = AccentTeal,
+                        radius = 5.5.dp.toPx(),
+                        center = headCenter,
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
+                }
             }
         }
 
@@ -326,7 +440,7 @@ fun OpalTimerDial(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = if (session.isRunning) {
@@ -335,19 +449,34 @@ fun OpalTimerDial(
                         String.format(Locale.getDefault(), "%02d:00", previewMinutes)
                     },
                     color = MonoPureWhite,
-                    fontSize = 32.sp,
+                    fontSize = 31.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = PrecisionMono,
-                    letterSpacing = 1.sp
+                    letterSpacing = 1.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
 
                 Text(
-                    text = session.mode.title,
-                    color = MonoMuted,
+                    text = displayedModeTitle,
+                    color = if (session.isRunning && !session.isPaused) AccentTeal else MonoSilver,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontFamily = EditorialSans
+                    fontFamily = EditorialSans,
+                    modifier = Modifier.testTag("timer_dial_mode_label")
                 )
+
+                if (showEndTimeReadout) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (session.isPaused) "Resumes +$projectedEndTimeText" else "Ends $projectedEndTimeText",
+                        color = MonoMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.testTag("timer_dial_end_time")
+                    )
+                }
             }
         }
     }

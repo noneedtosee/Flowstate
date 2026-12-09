@@ -2,6 +2,9 @@ package com.example.ui.tabs
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -16,11 +19,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -36,6 +42,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,10 +61,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.compat.OreoCompat
@@ -68,16 +79,19 @@ import com.example.model.AppUnlockReasonLog
 import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
+import com.example.model.FocusProgressState
 import com.example.model.FocusTimerHistoryEntry
 import com.example.model.HistoryDateSortOrder
 import com.example.model.SelectedDayStats
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.buildCalendarMonthGrid
+import com.example.model.computeFocusDurationStreak
 import com.example.model.computeScreenTimeAverages
 import com.example.model.filterStatsForDate
 import com.example.model.formatSummaryMinutes
 import com.example.model.summarizeUnlockReasonCounts
 import com.example.model.todayDateKey
+import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.FocusTimerHistorySection
 import com.example.ui.components.OpalFocusGemVisual
 import com.example.ui.components.OpalGlassSurface
@@ -103,6 +117,7 @@ import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalMint
 import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
@@ -136,6 +151,12 @@ fun StatsTab(
     onRefreshUsage: () -> Unit,
     onUpdateWeeklyGoal: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onToggleAppBlocked: (String) -> Unit = {},
+    focusProgress: FocusProgressState = FocusProgressState(),
+    isWatchSyncRunning: Boolean = false,
+    isPowerSaveMode: Boolean = false,
+    onOpenCloudSync: () -> Unit = {},
+    onOpenWatchSync: () -> Unit = {},
+    onOpenSetupGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(StatsSectionFilter.OVERVIEW) }
@@ -143,7 +164,14 @@ fun StatsTab(
     var selectedDateKey by remember { mutableStateOf(todayKey) }
     var calendarMonthOffset by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
 
+    val streakSummary = remember(focusHistory, dailyFocusGoalMinutes) {
+        computeFocusDurationStreak(
+            focusEntries = focusHistory,
+            dailyGoalMinutes = dailyFocusGoalMinutes
+        )
+    }
     val animatedResisted = rememberAnimatedIntCount(temptationsResistedToday, "stats_resisted_today")
     val animatedShieldedCount = rememberAnimatedIntCount(apps.count { it.isBlocked }, "stats_shielded_count")
 
@@ -213,6 +241,225 @@ fun StatsTab(
             .testTag("stats_tab"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Opal Profile Identity, Gem Crest & Ecosystem Row
+        OpalStaggeredReveal(index = 0) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                highlighted = streakSummary.currentStreakDays > 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("opal_profile_hero_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            OpalFocusGemVisual(
+                                isSessionActive = true,
+                                isPowerSaveMode = isPowerSaveMode,
+                                size = 56.dp,
+                                showPedestal = true
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = focusProgress.currentTier.tierName,
+                                    color = MonoPureWhite,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = "${focusProgress.careerPoints} pts • ${focusProgress.focusPercentileLabel}",
+                                    color = AccentTeal,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (streakSummary.currentStreakDays > 0) AccentTealSoft else MonoSurfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                0.7.dp,
+                                if (streakSummary.currentStreakDays > 0) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
+                            )
+                        ) {
+                            Text(
+                                text = "${streakSummary.currentStreakDays}d streak",
+                                color = if (streakSummary.currentStreakDays > 0) AccentTeal else MonoSilver,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(
+                                    text = "Saved Today",
+                                    color = MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = stats.savedTimeFormatted,
+                                    color = OpalMint,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                Text(
+                                    text = "Resisted",
+                                    color = MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = EditorialSans
+                                )
+                                Text(
+                                    text = "$lifetimeTemptationsResisted total",
+                                    color = MonoPureWhite,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                    onOpenCloudSync()
+                                }
+                                .testTag("profile_cloud_sync_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudSync,
+                                    contentDescription = "Cloud Backup",
+                                    tint = AccentTeal,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Cloud Sync",
+                                    color = MonoPureWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                            }
+                        }
+
+                        OpalGlassSurface(
+                            shape = RoundedCornerShape(14.dp),
+                            elevated = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                    onOpenWatchSync()
+                                }
+                                .testTag("profile_watch_sync_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Watch,
+                                    contentDescription = "Watch Sync",
+                                    tint = if (isWatchSyncRunning) OpalMint else MonoSilver,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isWatchSyncRunning) "Watch Live" else "Watch Sync",
+                                    color = MonoPureWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                            }
+                        }
+                    }
+
+                    if (!permissionsStatus.isFullyConfigured) {
+                        Surface(
+                            color = AccentAmberSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, AccentAmber.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                    onOpenSetupGuide()
+                                }
+                                .testTag("profile_setup_guide_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = "Setup Guide",
+                                    tint = AccentAmber,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Complete Android permissions to enable full blocking",
+                                    color = AccentAmber,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Compact Header + Date Sort Toggle + Refresh
         OpalStaggeredReveal(index = 0) {
             Row(
@@ -230,7 +477,7 @@ fun StatsTab(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Screen Time & Focus",
+                        text = "Screen Time & Timeline",
                         color = MonoPureWhite,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -247,6 +494,7 @@ fun StatsTab(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onToggleSortOrder()
                             }
                             .testTag("stats_date_sort_toggle")
@@ -269,9 +517,9 @@ fun StatsTab(
                                 Text(
                                     text = sortOrder.label,
                                     color = MonoPureWhite,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = EditorialSans
                                 )
                             }
                         }
@@ -282,6 +530,7 @@ fun StatsTab(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onRefreshUsage()
                             }
                             .testTag("stats_refresh_usage_button")
@@ -304,52 +553,66 @@ fun StatsTab(
             }
         }
 
-        // Top Sub-Tab Switcher: Overview / Apps / Focus / Logs
+        // Top Sub-Tab Switcher with smooth sliding glass indicator: Overview / Apps / Focus / Logs
         OpalStaggeredReveal(index = 1) {
             OpalGlassSurface(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(4.dp)
                 ) {
-                    StatsSectionFilter.values().forEach { filter ->
-                        val isSelected = selectedFilter == filter
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                    selectedFilter = filter
-                                }
-                                .background(
-                                    color = if (isSelected) OpalGlassCardElevated else Color.Transparent,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            0.85.dp,
-                                            com.example.ui.theme.OpalActiveBorderBrush,
-                                            RoundedCornerShape(12.dp)
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .testTag("stats_filter_${filter.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = filter.label,
-                                color = if (isSelected) MonoPureWhite else MonoMuted,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontFamily = EditorialSans
+                    val filters = StatsSectionFilter.values()
+                    val tabWidth = maxWidth / filters.size
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = tabWidth * selectedFilter.ordinal,
+                        animationSpec = spring(
+                            dampingRatio = 0.78f,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "stats_filter_pill_offset"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(OpalGlassCardElevated)
+                            .border(
+                                0.85.dp,
+                                com.example.ui.theme.OpalActiveBorderBrush,
+                                RoundedCornerShape(12.dp)
                             )
+                    )
+
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        filters.forEach { filter ->
+                            val isSelected = selectedFilter == filter
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                        if (selectedFilter != filter) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        selectedFilter = filter
+                                    }
+                                    .testTag("stats_filter_${filter.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = filter.label,
+                                    color = if (isSelected) MonoPureWhite else MonoMuted,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFamily = EditorialSans
+                                )
+                            }
                         }
                     }
                 }
@@ -365,6 +628,7 @@ fun StatsTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         calendarMonthOffset = 0
                         selectedDateKey = todayKey
                     }
@@ -377,18 +641,18 @@ fun StatsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "VIEWING: ${selectedDayStats.displayDate}",
+                        text = "Viewing ${selectedDayStats.displayDate}",
                         color = AccentTeal,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
                     )
                     Text(
-                        text = "RESET TO TODAY",
+                        text = "Back to Today",
                         color = MonoPureWhite,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
                     )
                 }
             }
@@ -416,11 +680,11 @@ fun StatsTab(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "ENABLE USAGE ACCESS FOR SYSTEM APP COUNTS",
+                            text = "Enable Usage Access for App Counts",
                             color = AccentAmber,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -443,7 +707,7 @@ fun StatsTab(
                             containerColor = AccentAmber,
                             contentColor = MonoPureBlack
                         ),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -457,10 +721,10 @@ fun StatsTab(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "GRANT USAGE ACCESS PERMISSION",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            text = "Grant Usage Access",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
                         )
                     }
                 }
@@ -670,7 +934,8 @@ private fun StatGridTile(
             color = accent,
             fontSize = 15.sp,
             fontWeight = FontWeight.Black,
-            fontFamily = PrecisionMono
+            fontFamily = PrecisionMono,
+            style = TextStyle(fontFeatureSettings = "tnum")
         )
         Spacer(modifier = Modifier.height(1.dp))
         Text(
@@ -689,6 +954,7 @@ private fun UnlockReasonsLogCard(
     isCollapsible: Boolean = true,
     initiallyExpanded: Boolean = false
 ) {
+    val haptics = LocalHapticFeedback.current
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     var isExpanded by remember(isCollapsible) {
         mutableStateOf(if (isCollapsible) initiallyExpanded else true)
@@ -706,7 +972,10 @@ private fun UnlockReasonsLogCard(
                     .fillMaxWidth()
                     .then(
                         if (isCollapsible) {
-                            Modifier.clickable { isExpanded = !isExpanded }
+                            Modifier.clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isExpanded = !isExpanded
+                            }
                         } else {
                             Modifier
                         }
@@ -761,7 +1030,10 @@ private fun UnlockReasonsLogCard(
                     )
                     if (isCollapsible) {
                         IconButton(
-                            onClick = { isExpanded = !isExpanded },
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isExpanded = !isExpanded
+                            },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(36.dp)
@@ -840,11 +1112,11 @@ private fun UnlockReasonsLogCard(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "NO UNLOCK REASONS ON THIS DATE",
+                                    text = "No unlock reasons on this date",
                                     color = MonoSilver,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -863,30 +1135,49 @@ private fun UnlockReasonsLogCard(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(MonoSurfaceElevated)
-                                        .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
+                                        .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(14.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "App: ${entry.appName}",
-                                            color = MonoPureWhite,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = EditorialSans
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AppPackageIcon(
+                                            packageName = entry.packageName,
+                                            appName = entry.appName,
+                                            size = 34.dp,
+                                            cornerRadius = 10.dp,
+                                            badgeColor = AccentAmber
                                         )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "Reason: ${entry.reason}",
-                                            color = MonoSilver,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            fontFamily = EditorialSans
-                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.appName,
+                                                color = MonoPureWhite,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = entry.reason,
+                                                color = MonoSilver,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFamily = EditorialSans,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
 
                                     Column(horizontalAlignment = Alignment.End) {
                                         Surface(
@@ -894,11 +1185,12 @@ private fun UnlockReasonsLogCard(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "${entry.durationMinutes}M",
+                                                text = "${entry.durationMinutes} min",
                                                 color = AccentAmber,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
                                                 fontFamily = PrecisionMono,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
@@ -906,8 +1198,9 @@ private fun UnlockReasonsLogCard(
                                         Text(
                                             text = timeFormatter.format(Date(entry.timestampMillis)),
                                             color = MonoMuted,
-                                            fontSize = 9.sp,
-                                            fontFamily = PrecisionMono
+                                            fontSize = 10.sp,
+                                            fontFamily = PrecisionMono,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
                                         )
                                     }
                                 }

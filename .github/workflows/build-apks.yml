@@ -36,27 +36,120 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
+          RESTORED=false
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            cp app/google-services.json wear/google-services.json
-            echo "Restored app and wear google-services.json from GOOGLE_SERVICES_JSON secret."
+            printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r' > app/google-services.json
+            RESTORED=true
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-            cp app/google-services.json wear/google-services.json
-            echo "Restored app and wear google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r ' | base64 -d > app/google-services.json
+            RESTORED=true
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
           elif [ -f app/google-services.json ]; then
+            RESTORED=true
+            echo "Using repository app/google-services.json."
+          elif [ -n "$FIREBASE_API_KEY" ]; then
+            python3 - <<'PY'
+          import json, os
+
+          api_key = os.environ["FIREBASE_API_KEY"].strip()
+          config = {
+              "project_info": {
+                  "project_number": "461145469505",
+                  "project_id": "gen-lang-client-0993490947",
+                  "storage_bucket": "gen-lang-client-0993490947.firebasestorage.app",
+              },
+              "client": [
+                  {
+                      "client_info": {
+                          "mobilesdk_app_id": "1:461145469505:android:920071dad3b83a65a6ccc0",
+                          "android_client_info": {
+                              "package_name": "com.aistudio.focusapex.zkmrq"
+                          },
+                      },
+                      "oauth_client": [
+                          {
+                              "client_id": "461145469505-28plth5pl7ovnbvlb8crejk66718nent.apps.googleusercontent.com",
+                              "client_type": 1,
+                              "android_info": {
+                                  "package_name": "com.aistudio.focusapex.zkmrq",
+                                  "certificate_hash": "5be4e08421ff9e72845ae466f581f118a3b07137",
+                              },
+                          },
+                          {
+                              "client_id": "461145469505-k9lgoolv12rqhpds2ubo8cnfdacbt1tb.apps.googleusercontent.com",
+                              "client_type": 1,
+                              "android_info": {
+                                  "package_name": "com.aistudio.focusapex.zkmrq",
+                                  "certificate_hash": "453d1c737cb0659b939f430ce0f1b66b1686d80e",
+                              },
+                          },
+                          {
+                              "client_id": "461145469505-sfo5os4g166k79spi6rhoumtn1862oi5.apps.googleusercontent.com",
+                              "client_type": 1,
+                              "android_info": {
+                                  "package_name": "com.aistudio.focusapex.zkmrq",
+                                  "certificate_hash": "b314df99ab0e07ca762a8cec7797aa9952b6b0d8",
+                              },
+                          },
+                          {
+                              "client_id": "461145469505-7enad6tlqjenn7b3152of86tc31vq1j4.apps.googleusercontent.com",
+                              "client_type": 3,
+                          },
+                      ],
+                      "api_key": [{"current_key": api_key}],
+                      "services": {
+                          "appinvite_service": {
+                              "other_platform_oauth_client": [
+                                  {
+                                      "client_id": "461145469505-7enad6tlqjenn7b3152of86tc31vq1j4.apps.googleusercontent.com",
+                                      "client_type": 3,
+                                  }
+                              ]
+                          }
+                      },
+                  }
+              ],
+              "configuration_version": "1",
+          }
+          with open("app/google-services.json", "w", encoding="utf-8") as f:
+              json.dump(config, f, indent=2)
+          PY
+            RESTORED=true
+            echo "Generated app/google-services.json using FIREBASE_API_KEY secret."
+          fi
+
+          if [ "$RESTORED" = "true" ] && [ -f app/google-services.json ]; then
+            python3 - <<'PY'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8-sig") as f:
+              data = json.load(f)
+          clients = data.get("client", [])
+          if not clients:
+              sys.exit("Invalid google-services.json: missing 'client' array.")
+          with open("app/google-services.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          PY
             cp app/google-services.json wear/google-services.json
-            echo "Using repository app/google-services.json for app and wear."
+            echo "Synced validated google-services.json to app and wear."
           else
-            echo "::warning::GOOGLE_SERVICES_JSON secret is NOT set; building APKs without Google Cloud Sync."
+            echo "::warning::Missing google-services.json! Add GOOGLE_SERVICES_JSON or FIREBASE_API_KEY secret in GitHub Repo Settings -> Secrets and variables -> Actions to enable Google Sign-In."
+            {
+              echo "### Google Sign-In Not Configured in This APK"
+              echo "GitHub does not receive \`app/google-services.json\` during push because it contains a Firebase API key."
+              echo "To enable Google Sign-In in GitHub-built APKs, add **either** of these repository secrets in **Settings -> Secrets and variables -> Actions**:"
+              echo "- \`GOOGLE_SERVICES_JSON\`: paste the full contents of \`app/google-services.json\` from AI Studio, **or**"
+              echo "- \`FIREBASE_API_KEY\`: paste just the \`current_key\` value from \`app/google-services.json\`."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Restore debug keystore
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi

@@ -33,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +65,7 @@ fun AppDailyLimitEditorSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = LocalHapticFeedback.current
     var selectedMinutes by remember(app.packageName) {
         mutableIntStateOf(app.dailyLimitMinutes.coerceIn(0, 480))
     }
@@ -73,7 +76,9 @@ fun AppDailyLimitEditorSheet(
         sheetState = sheetState,
         containerColor = MonoVoid,
         contentColor = MonoPureWhite,
-        scrimColor = MonoPureBlack.copy(alpha = 0.72f)
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { OpalSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -89,29 +94,42 @@ fun AppDailyLimitEditorSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "DAILY APP ALLOWANCE",
-                        color = MonoMuted,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = PrecisionMono,
-                        letterSpacing = 1.sp
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    AppPackageIcon(
+                        packageName = app.packageName,
+                        appName = app.appName,
+                        size = 44.dp,
+                        cornerRadius = 13.dp,
+                        badgeColor = AccentTeal,
+                        showStatusDot = app.isBlocked
                     )
-                    Spacer(modifier = Modifier.heightIn(min = 2.dp))
-                    Text(
-                        text = app.appName,
-                        color = MonoPureWhite,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = EditorialSans
-                    )
-                    Text(
-                        text = "${app.category.displayName} • Used ${app.usageMinutesToday}m today",
-                        color = MonoSilver,
-                        fontSize = 12.sp,
-                        fontFamily = EditorialSans
-                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Daily Allowance",
+                            color = MonoMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
+                        )
+                        Spacer(modifier = Modifier.heightIn(min = 2.dp))
+                        Text(
+                            text = app.appName,
+                            color = MonoPureWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = "${app.category.displayName} • Used ${app.usageMinutesToday}m today",
+                            color = MonoSilver,
+                            fontSize = 12.sp,
+                            fontFamily = EditorialSans
+                        )
+                    }
                 }
 
                 Surface(
@@ -160,6 +178,7 @@ fun AppDailyLimitEditorSheet(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedMinutes = mins
                             }
                             .testTag("limit_preset_$mins")
@@ -195,6 +214,7 @@ fun AppDailyLimitEditorSheet(
                             enabled = selectedMinutes > 0,
                             shape = RoundedCornerShape(14.dp)
                         ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedMinutes = (selectedMinutes - 5).coerceAtLeast(0)
                         }
                         .testTag("limit_minus_5_button")
@@ -221,6 +241,7 @@ fun AppDailyLimitEditorSheet(
                             enabled = selectedMinutes < 480,
                             shape = RoundedCornerShape(14.dp)
                         ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             selectedMinutes = (selectedMinutes + 5).coerceAtMost(480)
                         }
                         .testTag("limit_plus_5_button")
@@ -282,10 +303,10 @@ fun AppDailyLimitEditorSheet(
                     .testTag("save_app_limit_button")
             ) {
                 Text(
-                    text = "SAVE DAILY LIMIT",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
+                    text = "Save Daily Limit",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = EditorialSans
                 )
             }
         }

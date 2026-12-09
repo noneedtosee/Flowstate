@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +33,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +47,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +96,9 @@ fun WeeklyFocusBarChartCard(
             .takeIf { it >= 0 } ?: (chartData.days.lastIndex.coerceAtLeast(0))
         mutableIntStateOf(defaultIdx)
     }
+    var isScrubbing by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    val currentOnSelectDateKey by rememberUpdatedState(onSelectDateKey)
 
     val safeSelectedIndex = selectedIndex.coerceIn(0, (chartData.days.size - 1).coerceAtLeast(0))
     val selectedDay = chartData.days.getOrNull(safeSelectedIndex)
@@ -142,12 +152,11 @@ fun WeeklyFocusBarChartCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "WEEKLY FOCUS DURATION",
+                            text = "Weekly Focus • Drag bars to scrub",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = chartData.weekRangeLabel,
@@ -263,7 +272,8 @@ fun WeeklyFocusBarChartCard(
                                 color = if (goalMet) OpalMint else MonoPureWhite,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
                             Surface(
                                 color = if (goalMet) AccentTealSoft else MonoSurfaceHighlight,
@@ -335,6 +345,32 @@ fun WeeklyFocusBarChartCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .pointerInput(chartData.days) {
+                            val count = chartData.days.size.coerceAtLeast(1)
+                            fun selectAtX(x: Float) {
+                                val width = this.size.width.toFloat().coerceAtLeast(1f)
+                                val idx = ((x / width) * count).toInt().coerceIn(0, count - 1)
+                                if (idx != selectedIndex) {
+                                    selectedIndex = idx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    chartData.days.getOrNull(idx)?.let { day ->
+                                        currentOnSelectDateKey?.invoke(day.dateKey)
+                                    }
+                                }
+                            }
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    isScrubbing = true
+                                    selectAtX(offset.x)
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    selectAtX(change.position.x)
+                                },
+                                onDragEnd = { isScrubbing = false },
+                                onDragCancel = { isScrubbing = false }
+                            )
+                        }
                         .testTag("weekly_focus_bars_area")
                 ) {
                     val goalFraction = (dailyGoalMinutes.toFloat() / yAxisMaxMinutes.toFloat()).coerceIn(0f, 1f)
@@ -375,6 +411,15 @@ fun WeeklyFocusBarChartCard(
                         val barWidth = (slotWidth * 0.54f).coerceAtLeast(10.dp.toPx())
                         val cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
 
+                        val selectedCenterX = safeSelectedIndex * slotWidth + slotWidth / 2f
+                        drawLine(
+                            color = AccentTeal.copy(alpha = if (isScrubbing) 0.72f else 0.22f),
+                            start = Offset(selectedCenterX, 0f),
+                            end = Offset(selectedCenterX, size.height),
+                            strokeWidth = (if (isScrubbing) 1.5 else 0.9).dp.toPx(),
+                            pathEffect = if (isScrubbing) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                        )
+
                         chartData.days.forEachIndexed { idx, day ->
                             val ratio = animatedRatios.getOrElse(idx) { 0f }
                             val barLeft = idx * slotWidth + (slotWidth - barWidth) / 2f
@@ -390,7 +435,7 @@ fun WeeklyFocusBarChartCard(
 
                             if (isSelected && day.totalSeconds > 0) {
                                 drawRoundRect(
-                                    color = AccentTeal.copy(alpha = 0.22f),
+                                    color = AccentTeal.copy(alpha = if (isScrubbing) 0.34f else 0.22f),
                                     topLeft = Offset(barLeft - 3.dp.toPx(), barTop - 3.dp.toPx()),
                                     size = Size(barWidth + 6.dp.toPx(), barHeight + 3.dp.toPx()),
                                     cornerRadius = cornerRadius
@@ -441,6 +486,9 @@ fun WeeklyFocusBarChartCard(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                        if (selectedIndex != idx) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                         selectedIndex = idx
                                         onSelectDateKey?.invoke(day.dateKey)
                                     }

@@ -71,6 +71,7 @@ import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCard
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalIvoryCtaBrush
+import com.example.ui.theme.OpalMagentaPrism
 import com.example.ui.theme.OpalMint
 import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSapphire
@@ -79,10 +80,45 @@ import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
+
+private data class CosmicStarSeed(
+    val xFrac: Float,
+    val yFrac: Float,
+    val radiusDp: Float,
+    val baseAlpha: Float,
+    val phaseOffset: Float,
+    val tintType: Int
+)
+
+private val OPAL_COSMIC_STARS: List<CosmicStarSeed> = List(54) { idx ->
+    val xFrac = ((idx * 0.61803398875f) % 1f)
+    val yFrac = (((idx * 0.38196601125f) + 0.07f * (idx % 5)) % 0.92f)
+    val radiusDp = when (idx % 6) {
+        0 -> 1.65f
+        1, 2 -> 1.15f
+        else -> 0.8f
+    }
+    val baseAlpha = when (idx % 4) {
+        0 -> 0.58f
+        1 -> 0.40f
+        2 -> 0.28f
+        else -> 0.18f
+    }
+    CosmicStarSeed(
+        xFrac = xFrac,
+        yFrac = yFrac,
+        radiusDp = radiusDp,
+        baseAlpha = baseAlpha,
+        phaseOffset = (idx * 0.47f) % (2f * PI.toFloat()),
+        tintType = idx % 5
+    )
+}
 
 /**
- * Calm deep obsidian aurora wash drawn entirely in Canvas draw-phase so it stays silky at 60fps
- * on Android 8+ and throttles cleanly in Power Save mode.
+ * Calm deep cosmic obsidian starfield + aurora wash drawn in Canvas draw-phase so it stays silky
+ * at 60fps on Android 8+ and throttles cleanly in Power Save mode.
  */
 @Composable
 fun OpalAuroraBackdrop(
@@ -90,19 +126,31 @@ fun OpalAuroraBackdrop(
     isPowerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val driftState: State<Float>? = if (!isPowerSaveMode) {
+    val driftState: State<Float>?
+    val twinkleState: State<Float>?
+    if (!isPowerSaveMode) {
         val transition = rememberInfiniteTransition(label = "opal_aurora_backdrop")
-        transition.animateFloat(
+        driftState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8200, easing = EaseInOutSine),
+                animation = tween(durationMillis = 8600, easing = EaseInOutSine),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "aurora_drift"
         )
+        twinkleState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI.toFloat()),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "star_twinkle"
+        )
     } else {
-        null
+        driftState = null
+        twinkleState = null
     }
 
     Canvas(
@@ -111,45 +159,46 @@ fun OpalAuroraBackdrop(
             .background(MonoPureBlack)
     ) {
         val drift = driftState?.value ?: 0.35f
+        val twinkle = twinkleState?.value ?: 0.6f
         val w = size.width
         val h = size.height
-        val cyanAlpha = if (isSessionActive) 0.13f + 0.04f * drift else 0.08f + 0.03f * drift
-        val violetAlpha = if (isSessionActive) 0.11f + 0.04f * (1f - drift) else 0.07f + 0.03f * (1f - drift)
-        val mintAlpha = if (isSessionActive) 0.07f + 0.03f * drift else 0.045f
+        val cyanAlpha = if (isSessionActive) 0.14f + 0.04f * drift else 0.085f + 0.03f * drift
+        val violetAlpha = if (isSessionActive) 0.12f + 0.04f * (1f - drift) else 0.075f + 0.03f * (1f - drift)
+        val mintAlpha = if (isSessionActive) 0.075f + 0.03f * drift else 0.045f
 
         val topGlowCenter = Offset(
-            x = w * (0.34f + 0.12f * drift),
+            x = w * (0.36f + 0.10f * drift),
             y = h * (0.14f + 0.03f * drift)
         )
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     AccentTeal.copy(alpha = cyanAlpha),
-                    OpalSapphire.copy(alpha = cyanAlpha * 0.40f),
+                    OpalSapphire.copy(alpha = cyanAlpha * 0.42f),
                     Color.Transparent
                 ),
                 center = topGlowCenter,
-                radius = (w * 0.78f).coerceAtLeast(1f)
+                radius = (w * 0.80f).coerceAtLeast(1f)
             ),
-            radius = (w * 0.78f).coerceAtLeast(1f),
+            radius = (w * 0.80f).coerceAtLeast(1f),
             center = topGlowCenter
         )
 
         val rightGlowCenter = Offset(
             x = w * (0.76f - 0.10f * drift),
-            y = h * (0.30f + 0.05f * (1f - drift))
+            y = h * (0.28f + 0.05f * (1f - drift))
         )
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
                     OpalViolet.copy(alpha = violetAlpha),
-                    OpalViolet.copy(alpha = violetAlpha * 0.32f),
+                    OpalViolet.copy(alpha = violetAlpha * 0.34f),
                     Color.Transparent
                 ),
                 center = rightGlowCenter,
-                radius = (w * 0.66f).coerceAtLeast(1f)
+                radius = (w * 0.68f).coerceAtLeast(1f)
             ),
-            radius = (w * 0.66f).coerceAtLeast(1f),
+            radius = (w * 0.68f).coerceAtLeast(1f),
             center = rightGlowCenter
         )
 
@@ -169,6 +218,32 @@ fun OpalAuroraBackdrop(
             radius = (w * 0.64f).coerceAtLeast(1f),
             center = bottomGlowCenter
         )
+
+        // Subtle drifting cosmic starfield constellation
+        OPAL_COSMIC_STARS.forEach { star ->
+            val starCenter = Offset(w * star.xFrac, h * star.yFrac)
+            val pulse = 0.68f + 0.32f * sin(twinkle + star.phaseOffset)
+            val starAlpha = (star.baseAlpha * pulse).coerceIn(0.08f, 0.78f)
+            val starColor = when (star.tintType) {
+                0 -> AccentTeal.copy(alpha = starAlpha)
+                1 -> OpalViolet.copy(alpha = starAlpha)
+                else -> MonoPureWhite.copy(alpha = starAlpha)
+            }
+            val rPx = star.radiusDp.dp.toPx()
+            drawCircle(
+                color = starColor,
+                radius = rPx,
+                center = starCenter
+            )
+            if (star.radiusDp > 1.4f) {
+                // Soft glint around brighter cosmic stars
+                drawCircle(
+                    color = starColor.copy(alpha = starAlpha * 0.28f),
+                    radius = rPx * 2.6f,
+                    center = starCenter
+                )
+            }
+        }
     }
 }
 
@@ -213,6 +288,31 @@ fun OpalGlassSurface(
                 }
             ),
             content = content
+        )
+    }
+}
+
+@Composable
+fun OpalSheetDragHandle(modifier: Modifier = Modifier) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            MonoPureWhite.copy(alpha = 0.18f),
+                            AccentTeal.copy(alpha = 0.42f),
+                            MonoPureWhite.copy(alpha = 0.18f)
+                        )
+                    )
+                )
         )
     }
 }
@@ -467,45 +567,46 @@ fun OpalFocusGemVisual(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        AccentTeal.copy(alpha = (if (isSessionActive) 0.30f else 0.19f) + 0.12f * breathPhase),
-                        OpalViolet.copy(alpha = 0.14f + 0.06f * breathPhase),
+                        AccentTeal.copy(alpha = (if (isSessionActive) 0.34f else 0.22f) + 0.12f * breathPhase),
+                        OpalViolet.copy(alpha = 0.16f + 0.06f * breathPhase),
+                        OpalMagentaPrism.copy(alpha = 0.06f),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = maxR * (0.88f + 0.10f * breathPhase)
+                    radius = maxR * (0.94f + 0.10f * breathPhase)
                 ),
-                radius = maxR * (0.88f + 0.10f * breathPhase),
+                radius = maxR * (0.94f + 0.10f * breathPhase),
                 center = center
             )
 
             // Cosmic stone pedestal ellipse & soft beam beneath gem
             if (showPedestal) {
-                val pedestalY = this.size.height * 0.84f
-                val pedestalWidth = this.size.width * 0.72f
-                val pedestalHeight = this.size.height * 0.14f
+                val pedestalY = this.size.height * 0.85f
+                val pedestalWidth = this.size.width * 0.74f
+                val pedestalHeight = this.size.height * 0.145f
                 val pedestalTopLeft = Offset(cx - pedestalWidth / 2f, pedestalY - pedestalHeight / 2f)
 
                 // Soft under-gem light reflection on pedestal
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            AccentTeal.copy(alpha = 0.28f + 0.12f * breathPhase),
-                            OpalViolet.copy(alpha = 0.12f),
+                            AccentTeal.copy(alpha = 0.32f + 0.14f * breathPhase),
+                            OpalViolet.copy(alpha = 0.15f),
                             Color.Transparent
                         ),
                         center = Offset(cx, pedestalY),
-                        radius = pedestalWidth * 0.65f
+                        radius = pedestalWidth * 0.68f
                     ),
-                    topLeft = Offset(cx - pedestalWidth * 0.62f, pedestalY - pedestalHeight * 0.9f),
-                    size = Size(pedestalWidth * 1.24f, pedestalHeight * 1.8f)
+                    topLeft = Offset(cx - pedestalWidth * 0.64f, pedestalY - pedestalHeight * 0.95f),
+                    size = Size(pedestalWidth * 1.28f, pedestalHeight * 1.9f)
                 )
 
                 // Sculpted obsidian stone slab pedestal
                 drawOval(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xFF1F2A42),
-                            Color(0xFF0A0F1A)
+                            Color(0xFF24324E),
+                            Color(0xFF0A101D)
                         ),
                         startY = pedestalY - pedestalHeight / 2f,
                         endY = pedestalY + pedestalHeight / 2f
@@ -517,8 +618,8 @@ fun OpalFocusGemVisual(
                     brush = Brush.horizontalGradient(
                         listOf(
                             Color.Transparent,
-                            MonoPureWhite.copy(alpha = 0.25f),
-                            AccentTeal.copy(alpha = 0.35f),
+                            MonoPureWhite.copy(alpha = 0.32f),
+                            AccentTeal.copy(alpha = 0.44f),
                             Color.Transparent
                         )
                     ),
@@ -532,28 +633,28 @@ fun OpalFocusGemVisual(
             rotate(degrees = shimmerDeg, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
-                        0.0f to AccentTeal.copy(alpha = 0.78f),
-                        0.32f to MonoPureWhite.copy(alpha = 0.65f),
-                        0.66f to OpalViolet.copy(alpha = 0.78f),
-                        0.88f to OpalMint.copy(alpha = 0.70f),
-                        1.0f to AccentTeal.copy(alpha = 0.78f),
+                        0.0f to AccentTeal.copy(alpha = 0.82f),
+                        0.28f to MonoPureWhite.copy(alpha = 0.72f),
+                        0.58f to OpalViolet.copy(alpha = 0.80f),
+                        0.84f to OpalMint.copy(alpha = 0.74f),
+                        1.0f to AccentTeal.copy(alpha = 0.82f),
                         center = center
                     ),
-                    radius = maxR * 0.66f,
+                    radius = maxR * 0.68f,
                     center = center,
-                    style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
             // Floating vertical hover for gem
-            val floatOffsetY = if (showPedestal) -(breathPhase - 0.5f) * 3.5.dp.toPx() else 0f
+            val floatOffsetY = if (showPedestal) -(breathPhase - 0.5f) * 3.8.dp.toPx() else 0f
             val gemCy = cy + floatOffsetY
-            val gemScale = if (showPedestal) 0.92f + 0.04f * breathPhase else 0.94f + 0.06f * breathPhase
-            val topY = gemCy - maxR * 0.45f * gemScale
+            val gemScale = if (showPedestal) 0.94f + 0.04f * breathPhase else 0.95f + 0.06f * breathPhase
+            val topY = gemCy - maxR * 0.46f * gemScale
             val upperY = gemCy - maxR * 0.17f * gemScale
             val lowerY = gemCy + maxR * 0.17f * gemScale
-            val bottomY = gemCy + maxR * 0.45f * gemScale
-            val sideW = maxR * 0.37f * gemScale
+            val bottomY = gemCy + maxR * 0.46f * gemScale
+            val sideW = maxR * 0.38f * gemScale
             val shoulderW = maxR * 0.23f * gemScale
 
             val outerFacet = Path().apply {
@@ -573,10 +674,10 @@ fun OpalFocusGemVisual(
                 path = outerFacet,
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        MonoPureWhite.copy(alpha = 0.95f),
-                        AccentTeal.copy(alpha = 0.90f),
-                        OpalViolet.copy(alpha = 0.85f),
-                        OpalSapphire.copy(alpha = 0.88f)
+                        MonoPureWhite.copy(alpha = 0.96f),
+                        AccentTeal.copy(alpha = 0.92f),
+                        OpalViolet.copy(alpha = 0.88f),
+                        OpalSapphire.copy(alpha = 0.90f)
                     ),
                     start = Offset(cx - sideW, topY),
                     end = Offset(cx + sideW, bottomY)
@@ -597,9 +698,9 @@ fun OpalFocusGemVisual(
                 path = leftFacet,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        MonoPureWhite.copy(alpha = 0.30f),
-                        OpalSapphire.copy(alpha = 0.24f),
-                        OpalViolet.copy(alpha = 0.38f)
+                        MonoPureWhite.copy(alpha = 0.36f),
+                        OpalSapphire.copy(alpha = 0.28f),
+                        OpalViolet.copy(alpha = 0.42f)
                     )
                 )
             )
@@ -618,9 +719,28 @@ fun OpalFocusGemVisual(
                 path = rightFacet,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        MonoPureWhite.copy(alpha = 0.52f),
-                        OpalMint.copy(alpha = 0.25f),
-                        AccentTeal.copy(alpha = 0.30f)
+                        MonoPureWhite.copy(alpha = 0.58f),
+                        OpalMint.copy(alpha = 0.32f),
+                        OpalMagentaPrism.copy(alpha = 0.16f),
+                        AccentTeal.copy(alpha = 0.34f)
+                    )
+                )
+            )
+
+            // Upper crown light refraction facet
+            val crownFacet = Path().apply {
+                moveTo(cx, topY)
+                lineTo(cx + shoulderW, upperY)
+                lineTo(cx, gemCy - maxR * 0.04f)
+                lineTo(cx - shoulderW, upperY)
+                close()
+            }
+            drawPath(
+                path = crownFacet,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        MonoPureWhite.copy(alpha = 0.72f),
+                        AccentTeal.copy(alpha = 0.24f)
                     )
                 )
             )
@@ -628,27 +748,39 @@ fun OpalFocusGemVisual(
             // Inner core diamond highlight
             val innerFacet = Path().apply {
                 moveTo(cx, topY + maxR * 0.11f)
-                lineTo(cx + shoulderW * 0.62f, gemCy)
+                lineTo(cx + shoulderW * 0.60f, gemCy)
                 lineTo(cx, bottomY - maxR * 0.11f)
-                lineTo(cx - shoulderW * 0.62f, gemCy)
+                lineTo(cx - shoulderW * 0.60f, gemCy)
                 close()
             }
             drawPath(
                 path = innerFacet,
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        MonoPureWhite.copy(alpha = 0.64f),
-                        OpalMint.copy(alpha = 0.26f),
-                        OpalViolet.copy(alpha = 0.18f)
+                        MonoPureWhite.copy(alpha = 0.70f),
+                        OpalMint.copy(alpha = 0.30f),
+                        OpalViolet.copy(alpha = 0.22f)
                     )
                 )
             )
 
-            // Specular edge bevel
+            // Crisp specular facet ridge lines + edge bevel
+            drawLine(
+                color = MonoPureWhite.copy(alpha = 0.45f),
+                start = Offset(cx, topY),
+                end = Offset(cx, bottomY),
+                strokeWidth = 0.75.dp.toPx()
+            )
+            drawLine(
+                color = MonoPureWhite.copy(alpha = 0.35f),
+                start = Offset(cx - sideW, gemCy),
+                end = Offset(cx + sideW, gemCy),
+                strokeWidth = 0.75.dp.toPx()
+            )
             drawPath(
                 path = outerFacet,
                 brush = OpalPrismLinearBrush,
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 1.05.dp.toPx())
             )
         }
     }

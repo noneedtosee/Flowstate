@@ -33,7 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal data class SessionNotificationSignature(
@@ -55,6 +57,8 @@ class OpalBlockerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var sessionObserverJob: Job? = null
     private var reblockObserverJob: Job? = null
+    private var breakObserverJob: Job? = null
+    private var breakLoopJob: Job? = null
     private var wasLockdownCompleted = false
     private var wasReleasedForCall = false
     private var wasReleasedForWhatsApp = false
@@ -141,16 +145,23 @@ class OpalBlockerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val repository = OpalRepository.getInstance(applicationContext)
-        if (intent?.action == ACTION_STINT_COMPLETE_WAKE) {
-            repository.syncTimerTick()
-        } else {
-            val currentSession = repository.focusSession.value
-            if (currentSession.isLockdownMode && currentSession.releaseLockdownOnWhatsApp) {
-                WhatsAppNotificationListenerService.requestRebindCompat(applicationContext)
+        when (intent?.action) {
+            ACTION_STINT_COMPLETE_WAKE -> {
+                repository.syncTimerTick()
             }
-            registerCallStateListenerIfPermitted()
-            repository.ensureDailyRollover()
-            repository.refreshPowerStates()
+            ACTION_BREAK_EXPIRED_WAKE -> {
+                repository.checkExpiredBreaks()
+            }
+            else -> {
+                val currentSession = repository.focusSession.value
+                if (currentSession.isLockdownMode && currentSession.releaseLockdownOnWhatsApp) {
+                    WhatsAppNotificationListenerService.requestRebindCompat(applicationContext)
+                }
+                registerCallStateListenerIfPermitted()
+                repository.ensureDailyRollover()
+                repository.checkExpiredBreaks()
+                repository.refreshPowerStates()
+            }
         }
 
         val session = repository.focusSession.value
@@ -220,6 +231,51 @@ class OpalBlockerService : Service() {
             PendingIntent.getService(
                 this,
                 REQ_STINT_WAKE_ALARM,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+    }
+
+    private fun scheduleBreakWakeAlarm(triggerAtMillis: Long) {
+        if (triggerAtMillis <= System.currentTimeMillis()) return
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = createBreakWakePendingIntent()
+            am.cancel(pi)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        } catch (e: Exception) {
+            Log.w("OpalBlockerService", "Unable to schedule break expiry wake alarm", e)
+        }
+    }
+
+    private fun cancelBreakWakeAlarm() {
+        try {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            am.cancel(createBreakWakePendingIntent())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun createBreakWakePendingIntent(): PendingIntent {
+        val intent = Intent(this, OpalBlockerService::class.java).apply {
+            action = ACTION_BREAK_EXPIRED_WAKE
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this,
+                REQ_BREAK_WAKE_ALARM,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                this,
+                REQ_BREAK_WAKE_ALARM,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -353,8 +409,39 @@ class OpalBlockerService : Service() {
 
         reblockObserverJob?.cancel()
         reblockObserverJob = serviceScope.launch {
-            repository.launchExternalBlockerEvent.collect {
-                launchExternalBlockerActivity()
+            repository.launchExternalBlockerEvent.collect { app ->
+                launchExternalBlockerActivity(app.packageName)
+            }
+        }
+
+        breakObserverJob?.cancel()
+        breakObserverJob = serviceScope.launch {
+            repository.snoozedApps.collectLatest { snoozed ->
+                breakLoopJob?.cancel()
+                breakLoopJob = null
+                if (snoozed.isEmpty()) {
+                    cancelBreakWakeAlarm()
+                } else {
+                    val nextExpiry = snoozed.values.minOrNull()
+                    if (nextExpiry != null) {
+                        scheduleBreakWakeAlarm(nextExpiry)
+                    }
+                    breakLoopJob = serviceScope.launch {
+                        while (isActive) {
+                            val current = repository.snoozedApps.value
+                            if (current.isEmpty()) break
+                            val now = System.currentTimeMillis()
+                            val earliest = current.values.minOrNull() ?: break
+                            val rem = earliest - now
+                            if (rem <= 0L) {
+                                repository.checkExpiredBreaks(now)
+                            } else {
+                                delay(minOf(rem, 2_000L).coerceAtLeast(50L))
+                                repository.checkExpiredBreaks(System.currentTimeMillis())
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -537,12 +624,15 @@ class OpalBlockerService : Service() {
         }
     }
 
-    private fun launchExternalBlockerActivity() {
+    private fun launchExternalBlockerActivity(blockedPkg: String? = null) {
         try {
             val intent = Intent(this, AppBlockerActivity::class.java).apply {
+                if (!blockedPkg.isNullOrBlank()) {
+                    putExtra(AppBlockerActivity.EXTRA_BLOCKED_PACKAGE, blockedPkg)
+                }
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
             }
@@ -555,6 +645,8 @@ class OpalBlockerService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         cancelStintWakeAlarm()
+        cancelBreakWakeAlarm()
+        breakLoopJob?.cancel()
         try {
             unregisterReceiver(screenAndPhoneReceiver)
         } catch (_: Exception) {
@@ -567,7 +659,9 @@ class OpalBlockerService : Service() {
 
     companion object {
         const val ACTION_STINT_COMPLETE_WAKE = "com.example.action.STINT_COMPLETE_WAKE"
+        const val ACTION_BREAK_EXPIRED_WAKE = "com.example.action.BREAK_EXPIRED_WAKE"
         private const val REQ_STINT_WAKE_ALARM = 4001
+        private const val REQ_BREAK_WAKE_ALARM = 4002
 
         internal fun computeNotificationSignature(session: FocusSession): SessionNotificationSignature {
             return SessionNotificationSignature(

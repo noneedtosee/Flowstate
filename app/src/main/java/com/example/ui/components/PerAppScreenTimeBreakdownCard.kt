@@ -45,7 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,12 +156,11 @@ fun PerAppScreenTimeBreakdownCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "PER-APP SCREEN TIME",
+                            text = "App Breakdown",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = breakdown.rangeLabel,
@@ -454,18 +456,27 @@ private fun PerAppBreakdownRow(
     onToggleShield: () -> Unit
 ) {
     val effectiveOpens = maxOf(item.totalOpens, distractingEntry?.openCount ?: 0)
+    val haptics = LocalHapticFeedback.current
+    val badgeTint = when {
+        item.isBlocked -> AccentTeal
+        distractingEntry != null || item.isDistracting -> AccentAmber
+        else -> MonoSilver
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MonoSurfaceElevated)
             .border(
                 0.8.dp,
                 if (isExpanded) AccentTeal.copy(alpha = 0.7f) else MonoBorderHairline,
-                RoundedCornerShape(12.dp)
+                RoundedCornerShape(14.dp)
             )
-            .clickable { onToggleExpand() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggleExpand()
+            }
+            .padding(horizontal = 12.dp, vertical = 11.dp)
             .testTag("per_app_row_${item.packageName}")
     ) {
         Row(
@@ -477,17 +488,13 @@ private fun PerAppBreakdownRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                item.isBlocked -> AccentTeal
-                                distractingEntry != null || item.isDistracting -> AccentAmber
-                                else -> MonoDim
-                            }
-                        )
+                AppPackageIcon(
+                    packageName = item.packageName,
+                    appName = item.appName,
+                    size = 36.dp,
+                    cornerRadius = 11.dp,
+                    badgeColor = badgeTint,
+                    showStatusDot = item.isBlocked
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -516,13 +523,15 @@ private fun PerAppBreakdownRow(
                     color = MonoPureWhite,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
+                    fontFamily = PrecisionMono,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Text(
                     text = "${item.sharePercent}%",
                     color = MonoSilver,
                     fontSize = 9.sp,
-                    fontFamily = PrecisionMono
+                    fontFamily = PrecisionMono,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
             }
         }

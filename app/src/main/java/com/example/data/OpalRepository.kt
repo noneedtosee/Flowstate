@@ -11,20 +11,24 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import android.view.inputmethod.InputMethodManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.audio.AmbientSoundscapeEngine
 import com.example.cloud.CloudRestorePayload
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
 import com.example.engine.AppBlockerEngine
 import com.example.engine.BlockDecision
+import com.example.model.AmbientSoundscapeState
 import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.AppScreenTimeDailyEntry
 import com.example.model.AppUnlockReasonLog
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.DailyDeviceScreenTimeEntry
+import com.example.model.DailyIntentionEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.FocusIntensity
@@ -33,6 +37,7 @@ import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.model.FocusTimerHistoryEntry
 import com.example.model.HistoryDateSortOrder
+import com.example.model.IntentionMood
 import com.example.model.OnboardingState
 import com.example.model.Routine
 import com.example.model.RoutineCategory
@@ -40,6 +45,7 @@ import com.example.model.RoutineDifficulty
 import com.example.model.SessionMode
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
+import com.example.model.SoundscapeTrack
 import com.example.model.WeeklyBudgetAlertThreshold
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.computeFocusDurationStreak
@@ -71,6 +77,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class OpalRepository private constructor(private val context: Context) {
 
@@ -84,12 +91,22 @@ class OpalRepository private constructor(private val context: Context) {
             }
         }
 
+        internal fun peekInstanceForSync(): OpalRepository? = INSTANCE
+
         @androidx.annotation.VisibleForTesting
         internal fun resetForTests() {
+            com.example.wearsync.WearablePhoneSyncManager.cancelPendingForTests()
+            INSTANCE?.scanGeneration?.incrementAndGet()
             INSTANCE?.tickerJob?.cancel()
+            INSTANCE?.breakWatchdogJob?.cancel()
             INSTANCE?.bgRefreshJob?.cancel()
+            INSTANCE?.isUsageScanInFlight?.set(false)
             INSTANCE?.unlockExpiryJobs?.values?.forEach { it.cancel() }
             INSTANCE?.unlockExpiryJobs?.clear()
+            INSTANCE?.breakFromInAppSource?.clear()
+            INSTANCE?.cachedImePackages = emptySet()
+            INSTANCE?.lastImeRefreshElapsedMs = 0L
+            INSTANCE?.releaseSoundscapeEngine()
             INSTANCE = null
         }
 
@@ -111,8 +128,11 @@ class OpalRepository private constructor(private val context: Context) {
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var tickerJob: Job? = null
+    private var breakWatchdogJob: Job? = null
     private var bgRefreshJob: Job? = null
     private val isUsageScanInFlight = AtomicBoolean(false)
+    private val scanGeneration = AtomicLong(0L)
+    private var soundscapeEngine: AmbientSoundscapeEngine? = null
 
     private val usageStatsHelper = UsageStatsHelper(context)
     private val userConfiguredLimits = mutableMapOf<String, Int>()
@@ -146,6 +166,9 @@ class OpalRepository private constructor(private val context: Context) {
 
     private val _snoozedApps = MutableStateFlow<Map<String, Long>>(emptyMap())
     val snoozedApps: StateFlow<Map<String, Long>> = _snoozedApps.asStateFlow()
+
+    private val _snoozedDurations = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val snoozedDurations: StateFlow<Map<String, Long>> = _snoozedDurations.asStateFlow()
 
     private val _appUnlockCooldowns = MutableStateFlow<Map<String, Long>>(emptyMap())
     val appUnlockCooldowns: StateFlow<Map<String, Long>> = _appUnlockCooldowns.asStateFlow()
@@ -195,14 +218,30 @@ class OpalRepository private constructor(private val context: Context) {
     private val _unlockReasonLogs = MutableStateFlow<List<AppUnlockReasonLog>>(emptyList())
     val unlockReasonLogs: StateFlow<List<AppUnlockReasonLog>> = _unlockReasonLogs.asStateFlow()
 
+    private val _dailyIntentionHistory = MutableStateFlow<List<DailyIntentionEntry>>(emptyList())
+    val dailyIntentionHistory: StateFlow<List<DailyIntentionEntry>> = _dailyIntentionHistory.asStateFlow()
+
+    private val _todayIntention = MutableStateFlow(DailyIntentionEntry())
+    val todayIntention: StateFlow<DailyIntentionEntry> = _todayIntention.asStateFlow()
+
+    private val _soundscapePreferences = MutableStateFlow(AmbientSoundscapeState())
+    val soundscapePreferences: StateFlow<AmbientSoundscapeState> = _soundscapePreferences.asStateFlow()
+    val soundscapeState: StateFlow<AmbientSoundscapeState> = _soundscapePreferences.asStateFlow()
+
     private val lastAppOpenEventMillis = mutableMapOf<String, Long>()
     private val lastShieldTriggerEventMillis = mutableMapOf<String, Long>()
     private val unlockExpiryJobs = mutableMapOf<String, Job>()
+    private val breakFromInAppSource = mutableMapOf<String, Boolean>()
     private val knownBlockedApps = mutableMapOf<String, AppItem>()
     private val customBlockedBaseline = mutableMapOf<String, Boolean>()
     private val customLimitBaseline = mutableMapOf<String, Int>()
     private val daily80LimitAlertedKeys = mutableSetOf<String>()
     private var hasUserCustomizedRoutines = false
+
+    @Volatile
+    private var cachedImePackages: Set<String> = emptySet()
+    @Volatile
+    private var lastImeRefreshElapsedMs: Long = 0L
 
     private val _isScreenInteractive = MutableStateFlow(queryDeviceInteractive())
     val isScreenInteractive: StateFlow<Boolean> = _isScreenInteractive.asStateFlow()
@@ -223,9 +262,11 @@ class OpalRepository private constructor(private val context: Context) {
         loadAppShieldOverridesFromPrefs()
         loadRoutinesFromPrefs()
         loadFocusProgressFromPrefs()
+        loadBreakStateFromPrefs()
         loadFocusHistoryFromPrefs()
         loadIngestedWatchIdsFromPrefs()
         ensureDailyRollover()
+        syncBreakExpiryWatchdog()
         syncStreakFromFocusHistory()
         loadDistractingUsageFromPrefs()
         loadDailyScreenTimeFromPrefs()
@@ -233,9 +274,11 @@ class OpalRepository private constructor(private val context: Context) {
         loadWeeklyGoalFromPrefs()
         loadOnboardingFromPrefs()
         loadUnlockReasonsFromPrefs()
-        loadInstalledApps()
+        loadDailyIntentionsFromPrefs()
+        loadSoundscapePreferencesFromPrefs()
         refreshPermissions()
         _isOnboardingDialogOpen.value = !_onboardingState.value.hasCompletedOnboarding
+        refreshUsageStatsAsync(force = true)
     }
 
     private fun queryDeviceInteractive(): Boolean {
@@ -268,6 +311,9 @@ class OpalRepository private constructor(private val context: Context) {
         appList: List<AppItem>,
         nowMillis: Long = System.currentTimeMillis()
     ) {
+        scanGeneration.incrementAndGet()
+        bgRefreshJob?.cancel()
+        isUsageScanInFlight.set(false)
         ensureDailyRollover(nowMillis)
         appsByPackage = appList.associateBy { it.packageName }
         _apps.value = appList
@@ -289,6 +335,8 @@ class OpalRepository private constructor(private val context: Context) {
             tickerJob = null
         } else {
             syncTimerTick(nowMillis)
+            checkExpiredBreaks(nowMillis)
+            syncBreakExpiryWatchdog()
             val current = _focusSession.value
             if (current.isRunning && !current.isPaused && (changed || tickerJob == null || tickerJob?.isActive != true)) {
                 startTicker()
@@ -314,6 +362,9 @@ class OpalRepository private constructor(private val context: Context) {
     }
 
     fun loadInstalledApps() {
+        scanGeneration.incrementAndGet()
+        bgRefreshJob?.cancel()
+        isUsageScanInFlight.set(false)
         refreshPermissions()
         val installedAppsList = scanInstalledAppsList()
         applyScannedAppsList(installedAppsList)
@@ -375,12 +426,7 @@ class OpalRepository private constructor(private val context: Context) {
             if (pkg == context.packageName || discoveredAppsByPkg.containsKey(pkg)) continue
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
             val isUpdatedSystem = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-            val hasLauncher = try {
-                pm.getLaunchIntentForPackage(pkg) != null
-            } catch (_: Exception) {
-                false
-            }
-            if (!isSystem || isUpdatedSystem || hasLauncher) {
+            if (!isSystem || isUpdatedSystem) {
                 discoveredAppsByPkg[pkg] = appInfo
             }
         }
@@ -599,38 +645,42 @@ class OpalRepository private constructor(private val context: Context) {
         if (!isUsageScanInFlight.compareAndSet(false, true)) return
 
         bgRefreshJob?.cancel()
+        val targetGen = scanGeneration.incrementAndGet()
         bgRefreshJob = repositoryScope.launch {
             try {
-                ensureDailyRollover()
-                refreshPermissions()
                 val scanned = withContext(Dispatchers.IO) {
                     scanInstalledAppsList()
                 }
+                if (!isActive || scanGeneration.get() != targetGen) return@launch
+                ensureDailyRollover()
+                refreshPermissions()
                 val scannedByPkg = scanned.associateBy { it.packageName }
                 appsByPackage = scannedByPkg
                 _apps.value = scanned
                 lastUsageRefreshElapsedMs = SystemClock.elapsedRealtime()
                 syncDefaultRoutinePackagesWithInstalled(scanned)
                 recalculateDailyStats(scanned)
+                reevaluateActiveForegroundApp()
 
                 val trackedByPkg = scanned.filter { it.isDistracting || it.isBlocked }.associateBy { it.packageName }
                 val allTrackedPkgs = scannedByPkg.keys
-                val systemEntries = withContext(Dispatchers.IO) {
-                    usageStatsHelper.getMultiDayDistractingUsage(trackedByPkg, days = 7)
+                val (systemEntries, allAppEntries, dailyTotals) = withContext(Dispatchers.IO) {
+                    Triple(
+                        usageStatsHelper.getMultiDayDistractingUsage(trackedByPkg, days = 7),
+                        usageStatsHelper.getMultiDayAllAppUsage(scannedByPkg, days = 14),
+                        usageStatsHelper.getMultiDayTotalScreenTime(allTrackedPkgs, days = 14)
+                    )
                 }
-                val allAppEntries = withContext(Dispatchers.IO) {
-                    usageStatsHelper.getMultiDayAllAppUsage(scannedByPkg, days = 14)
-                }
-                val dailyTotals = withContext(Dispatchers.IO) {
-                    usageStatsHelper.getMultiDayTotalScreenTime(allTrackedPkgs, days = 14)
-                }
+                if (!isActive || scanGeneration.get() != targetGen) return@launch
                 mergeSystemMultiDayEntries(systemEntries)
                 mergeAllAppDailyUsageEntries(allAppEntries)
                 mergeDailyScreenTimeEntries(dailyTotals, scanned.sumOf { it.usageMinutesToday })
                 evaluateAppDailyLimit80PercentAlerts(scanned)
                 WearablePhoneSyncManager.scheduleSync(context)
             } finally {
-                isUsageScanInFlight.set(false)
+                if (scanGeneration.get() == targetGen) {
+                    isUsageScanInFlight.set(false)
+                }
             }
         }
     }
@@ -1137,6 +1187,9 @@ class OpalRepository private constructor(private val context: Context) {
             emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
         )
         startTicker()
+        if (_soundscapePreferences.value.syncWithFocusSession && !_soundscapePreferences.value.isPlaying) {
+            setSoundscapePlaying(true)
+        }
         WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
@@ -1175,6 +1228,7 @@ class OpalRepository private constructor(private val context: Context) {
 
     fun syncTimerTick(nowMillis: Long = System.currentTimeMillis()) {
         ensureDailyRollover(nowMillis)
+        checkExpiredBreaks(nowMillis)
         var current = _focusSession.value
         if (!current.isRunning) return
 
@@ -1293,6 +1347,9 @@ class OpalRepository private constructor(private val context: Context) {
             isLockdownCompleted = session.isLockdownMode,
             lastEarnedPoints = pts
         )
+        if (_soundscapePreferences.value.syncWithFocusSession && _soundscapePreferences.value.isPlaying) {
+            setSoundscapePlaying(false)
+        }
         WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
@@ -1312,6 +1369,9 @@ class OpalRepository private constructor(private val context: Context) {
             val millisLeft = s.stintEndTimeMillis - System.currentTimeMillis()
             val secsLeft = ((millisLeft + 999L) / 1000L).toInt().coerceAtLeast(0)
             _focusSession.value = s.copy(isPaused = true, remainingSeconds = secsLeft)
+            if (_soundscapePreferences.value.syncWithFocusSession && _soundscapePreferences.value.isPlaying) {
+                setSoundscapePlaying(false)
+            }
             WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
         }
     }
@@ -1325,6 +1385,9 @@ class OpalRepository private constructor(private val context: Context) {
             _focusSession.value = s.copy(isPaused = false, stintEndTimeMillis = newEnd)
             _isScreenInteractive.value = queryDeviceInteractive()
             startTicker()
+            if (_soundscapePreferences.value.syncWithFocusSession && !_soundscapePreferences.value.isPlaying) {
+                setSoundscapePlaying(true)
+            }
             WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
         }
     }
@@ -1371,6 +1434,9 @@ class OpalRepository private constructor(private val context: Context) {
         _focusSession.value = FocusSession(
             emergencySnoozePassesRemaining = _focusProgress.value.emergencySnoozePasses
         )
+        if (_soundscapePreferences.value.syncWithFocusSession && _soundscapePreferences.value.isPlaying) {
+            setSoundscapePlaying(false)
+        }
         WearablePhoneSyncManager.scheduleSync(context, debounceMs = 0L)
     }
 
@@ -2108,9 +2174,73 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
+    private fun getEnabledImePackages(): Set<String> {
+        val elapsed = SystemClock.elapsedRealtime()
+        if (lastImeRefreshElapsedMs > 0L && (elapsed - lastImeRefreshElapsedMs) < 30_000L) {
+            return cachedImePackages
+        }
+        val pkgs = try {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.enabledInputMethodList
+                ?.mapNotNull { it.packageName }
+                ?.toSet()
+                ?: emptySet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+        cachedImePackages = pkgs
+        lastImeRefreshElapsedMs = elapsed
+        return pkgs
+    }
+
+    fun isTransientOverlayOrImePackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return true
+        if (pkg == context.packageName) return true
+        if (pkg == "android" || pkg == "com.android.systemui") return true
+        if (pkg.contains("permissioncontroller", ignoreCase = true) ||
+            pkg == "com.android.packageinstaller" ||
+            pkg == "com.google.android.packageinstaller"
+        ) {
+            return true
+        }
+        if (pkg in getEnabledImePackages()) return true
+        return false
+    }
+
     fun onForegroundAppChanged(packageName: String?) {
+        if (packageName != null &&
+            packageName != context.packageName &&
+            isTransientOverlayOrImePackage(packageName)
+        ) {
+            return
+        }
         if (_currentForegroundPackage.value != packageName) {
             _currentForegroundPackage.value = packageName
+        }
+        checkExpiredBreaks()
+    }
+
+    fun reevaluateActiveForegroundApp(nowMillis: Long = System.currentTimeMillis()) {
+        checkExpiredBreaks(nowMillis)
+        val trackedForeground = _currentForegroundPackage.value
+            ?.takeUnless { isTransientOverlayOrImePackage(it) && it != context.packageName }
+        val fgPkg = trackedForeground ?: usageStatsHelper.getCurrentForegroundPackage()
+            ?.takeUnless { isTransientOverlayOrImePackage(it) }
+        if (fgPkg.isNullOrBlank() || fgPkg == context.packageName) return
+
+        val app = appsByPackage[fgPkg] ?: knownBlockedApps[fgPkg] ?: return
+        val isSnoozed = isAppSnoozed(fgPkg, nowMillis)
+        val decision = AppBlockerEngine.evaluate(app, _focusSession.value, _routines.value, isSnoozed)
+        if (decision.shouldBlock) {
+            val alreadyBlockingSameApp = _activeBlockDecision.value?.shouldBlock == true &&
+                _simulatedForegroundApp.value?.packageName == fgPkg
+            if (!alreadyBlockingSameApp) {
+                recordShieldTriggered(fgPkg, nowMillis)
+                _isTimeLimitReblock.value = app.isLimitExceeded
+                _simulatedForegroundApp.value = app
+                _activeBlockDecision.value = decision
+                _launchExternalBlockerEvent.tryEmit(app)
+            }
         }
     }
 
@@ -2119,6 +2249,7 @@ class OpalRepository private constructor(private val context: Context) {
         nowMillis: Long = System.currentTimeMillis()
     ): BlockDecision {
         val rolledOver = ensureDailyRollover(nowMillis)
+        checkExpiredBreaks(nowMillis)
         val resolvedApp = if (rolledOver) {
             getAppByPackage(app.packageName, nowMillis) ?: app.copy(usageMinutesToday = 0)
         } else {
@@ -2138,7 +2269,7 @@ class OpalRepository private constructor(private val context: Context) {
         val decision = AppBlockerEngine.evaluate(resolvedApp, _focusSession.value, _routines.value, isSnoozed)
         if (decision.shouldBlock) {
             recordShieldTriggered(resolvedApp.packageName, nowMillis)
-            _isTimeLimitReblock.value = false
+            _isTimeLimitReblock.value = resolvedApp.isLimitExceeded
             _simulatedForegroundApp.value = resolvedApp
             _activeBlockDecision.value = decision
         }
@@ -2289,6 +2420,12 @@ class OpalRepository private constructor(private val context: Context) {
         map[packageName] = expireTime
         _snoozedApps.value = map
 
+        val durations = _snoozedDurations.value.toMutableMap()
+        durations[packageName] = safeDuration
+        _snoozedDurations.value = durations
+
+        breakFromInAppSource[packageName] = fromInAppSimulation
+
         val unlockCounts = _appDailyUnlockCounts.value.toMutableMap()
         unlockCounts[packageName] = (unlockCounts[packageName] ?: 0) + 1
         _appDailyUnlockCounts.value = unlockCounts
@@ -2299,6 +2436,7 @@ class OpalRepository private constructor(private val context: Context) {
         )
         _focusProgress.value = updatedProgress
         saveFocusProgressToPrefs(updatedProgress, now)
+        saveBreakStateToPrefs(now)
         _focusSession.value = _focusSession.value.copy(
             emergencySnoozePassesRemaining = nextPasses
         )
@@ -2312,11 +2450,8 @@ class OpalRepository private constructor(private val context: Context) {
         } catch (_: Exception) {
         }
 
-        unlockExpiryJobs[packageName]?.cancel()
-        unlockExpiryJobs[packageName] = repositoryScope.launch {
-            delay(safeDuration)
-            handleUnlockExpired(packageName, fromInAppSimulation)
-        }
+        unlockExpiryJobs.remove(packageName)?.cancel()
+        syncBreakExpiryWatchdog()
         WearablePhoneSyncManager.scheduleSync(context)
         return true
     }
@@ -2326,15 +2461,23 @@ class OpalRepository private constructor(private val context: Context) {
         nowMillis: Long = System.currentTimeMillis()
     ) {
         unlockExpiryJobs.remove(packageName)?.cancel()
+        breakFromInAppSource.remove(packageName)
         val updatedMap = _snoozedApps.value.toMutableMap()
         val removed = updatedMap.remove(packageName) != null
         _snoozedApps.value = updatedMap
+
+        val updatedDurations = _snoozedDurations.value.toMutableMap()
+        if (updatedDurations.remove(packageName) != null) {
+            _snoozedDurations.value = updatedDurations
+        }
 
         if (removed && (_appDailyUnlockCounts.value[packageName] ?: 0) > 0) {
             val cooldowns = _appUnlockCooldowns.value.toMutableMap()
             cooldowns[packageName] = nowMillis + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
             _appUnlockCooldowns.value = cooldowns
         }
+        saveBreakStateToPrefs(nowMillis)
+        syncBreakExpiryWatchdog()
         WearablePhoneSyncManager.scheduleSync(context)
     }
 
@@ -2418,16 +2561,70 @@ class OpalRepository private constructor(private val context: Context) {
         }
     }
 
-    private fun handleUnlockExpired(packageName: String, fromInAppSimulation: Boolean) {
-        val now = System.currentTimeMillis()
-        unlockExpiryJobs.remove(packageName)
+    private fun syncBreakExpiryWatchdog() {
+        breakWatchdogJob?.cancel()
+        if (_snoozedApps.value.isEmpty()) {
+            breakWatchdogJob = null
+            return
+        }
+        breakWatchdogJob = repositoryScope.launch {
+            while (isActive) {
+                val active = _snoozedApps.value
+                if (active.isEmpty()) break
+                val now = System.currentTimeMillis()
+                val nextExpiry = active.values.minOrNull() ?: break
+                val remainingMs = nextExpiry - now
+                if (remainingMs <= 0L) {
+                    checkExpiredBreaks(now)
+                } else {
+                    val stepMs = if (remainingMs <= 1_500L) remainingMs else minOf(remainingMs, 1_000L)
+                    delay(stepMs.coerceAtLeast(1L))
+                    checkExpiredBreaks(System.currentTimeMillis())
+                }
+            }
+        }
+    }
+
+    fun checkExpiredBreaks(nowMillis: Long = System.currentTimeMillis()): List<String> {
+        val currentSnoozes = _snoozedApps.value
+        if (currentSnoozes.isEmpty()) return emptyList()
+        val expiredPackages = currentSnoozes.entries
+            .filter { (_, expiry) -> nowMillis >= expiry }
+            .map { it.key }
+        if (expiredPackages.isEmpty()) return emptyList()
+
+        for (pkg in expiredPackages) {
+            val fromInApp = breakFromInAppSource[pkg] ?: false
+            handleUnlockExpired(pkg, fromInApp, nowMillis)
+        }
+        if (_snoozedApps.value.isEmpty()) {
+            breakWatchdogJob?.cancel()
+            breakWatchdogJob = null
+        }
+        return expiredPackages
+    }
+
+    private fun handleUnlockExpired(
+        packageName: String,
+        fromInAppSimulation: Boolean,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        unlockExpiryJobs.remove(packageName)?.cancel()
+        breakFromInAppSource.remove(packageName)
+
         val updatedMap = _snoozedApps.value.toMutableMap()
         updatedMap.remove(packageName)
         _snoozedApps.value = updatedMap
 
+        val updatedDurations = _snoozedDurations.value.toMutableMap()
+        if (updatedDurations.remove(packageName) != null) {
+            _snoozedDurations.value = updatedDurations
+        }
+
         val cooldowns = _appUnlockCooldowns.value.toMutableMap()
-        cooldowns[packageName] = now + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+        cooldowns[packageName] = nowMillis + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
         _appUnlockCooldowns.value = cooldowns
+        saveBreakStateToPrefs(nowMillis)
         WearablePhoneSyncManager.scheduleSync(context)
 
         val targetApp = _apps.value.firstOrNull { it.packageName == packageName }
@@ -2442,16 +2639,19 @@ class OpalRepository private constructor(private val context: Context) {
         )
         if (!decision.shouldBlock) return
 
-        val externalForegroundPkg = _currentForegroundPackage.value
-            ?: usageStatsHelper.getCurrentForegroundPackage()
-        val isUserInTargetApp = externalForegroundPkg == packageName
+        val trackedForeground = _currentForegroundPackage.value
+            ?.takeUnless { isTransientOverlayOrImePackage(it) && it != context.packageName }
+        val usageForeground = usageStatsHelper.getCurrentForegroundPackage()
+            ?.takeUnless { isTransientOverlayOrImePackage(it) }
+        val effectiveForegroundPkg = trackedForeground ?: usageForeground
+        val isUserInTargetApp = effectiveForegroundPkg == packageName
 
         val reblockDecision = decision.copy(
             reason = "Unlock time expired — ${decision.reason}"
         )
 
-        if (fromInAppSimulation || isUserInTargetApp || externalForegroundPkg == null) {
-            recordShieldTriggered(packageName, now)
+        if (fromInAppSimulation || isUserInTargetApp || effectiveForegroundPkg == null) {
+            recordShieldTriggered(packageName, nowMillis)
             _isTimeLimitReblock.value = true
             _simulatedForegroundApp.value = targetApp
             _activeBlockDecision.value = reblockDecision
@@ -2472,11 +2672,135 @@ class OpalRepository private constructor(private val context: Context) {
         val map = _snoozedApps.value.toMutableMap()
         if (map.remove(packageName) != null) {
             _snoozedApps.value = map
+            breakFromInAppSource.remove(packageName)
+            val durations = _snoozedDurations.value.toMutableMap()
+            if (durations.remove(packageName) != null) {
+                _snoozedDurations.value = durations
+            }
             val cooldowns = _appUnlockCooldowns.value.toMutableMap()
             cooldowns[packageName] = nowMillis + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
             _appUnlockCooldowns.value = cooldowns
+            saveBreakStateToPrefs(nowMillis)
         }
         return false
+    }
+
+    private fun saveBreakStateToPrefs(nowMillis: Long = System.currentTimeMillis()) {
+        try {
+            val todayKey = currentLocalDateKey(nowMillis)
+            val snoozedObj = JSONObject().apply {
+                _snoozedApps.value.forEach { (pkg, exp) ->
+                    if (exp > nowMillis) put(pkg, exp)
+                }
+            }
+            val durationsObj = JSONObject().apply {
+                _snoozedDurations.value.forEach { (pkg, dur) ->
+                    if (_snoozedApps.value.containsKey(pkg)) put(pkg, dur)
+                }
+            }
+            val inAppObj = JSONObject().apply {
+                breakFromInAppSource.forEach { (pkg, inApp) ->
+                    if (_snoozedApps.value.containsKey(pkg)) put(pkg, inApp)
+                }
+            }
+            val cooldownsObj = JSONObject().apply {
+                _appUnlockCooldowns.value.forEach { (pkg, until) ->
+                    if (until > nowMillis) put(pkg, until)
+                }
+            }
+            val countsObj = JSONObject().apply {
+                _appDailyUnlockCounts.value.forEach { (pkg, count) ->
+                    if (count > 0) put(pkg, count)
+                }
+            }
+            context.getSharedPreferences("apex_break_state_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("snoozed_apps_json", snoozedObj.toString())
+                .putString("snoozed_durations_json", durationsObj.toString())
+                .putString("snoozed_in_app_json", inAppObj.toString())
+                .putString("cooldowns_json", cooldownsObj.toString())
+                .putString("daily_unlock_counts_json", countsObj.toString())
+                .putString("daily_unlock_counts_date", todayKey)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadBreakStateFromPrefs(nowMillis: Long = System.currentTimeMillis()) {
+        try {
+            val prefs = context.getSharedPreferences("apex_break_state_prefs", Context.MODE_PRIVATE)
+            val todayKey = currentLocalDateKey(nowMillis)
+            val storedCountsDate = prefs.getString("daily_unlock_counts_date", null)
+
+            val parsedCounts = mutableMapOf<String, Int>()
+            if (storedCountsDate == todayKey) {
+                prefs.getString("daily_unlock_counts_json", null)?.let { raw ->
+                    val obj = JSONObject(raw)
+                    obj.keys().forEach { pkg ->
+                        val c = obj.optInt(pkg, 0)
+                        if (c > 0) parsedCounts[pkg] = c
+                    }
+                }
+            }
+            _appDailyUnlockCounts.value = parsedCounts
+
+            val parsedCooldowns = mutableMapOf<String, Long>()
+            prefs.getString("cooldowns_json", null)?.let { raw ->
+                val obj = JSONObject(raw)
+                obj.keys().forEach { pkg ->
+                    val until = obj.optLong(pkg, 0L)
+                    if (until > nowMillis) parsedCooldowns[pkg] = until
+                }
+            }
+
+            val rawDurations = mutableMapOf<String, Long>()
+            prefs.getString("snoozed_durations_json", null)?.let { raw ->
+                val obj = JSONObject(raw)
+                obj.keys().forEach { pkg ->
+                    val dur = obj.optLong(pkg, 0L)
+                    if (dur > 0L) rawDurations[pkg] = dur
+                }
+            }
+
+            val rawInApp = mutableMapOf<String, Boolean>()
+            prefs.getString("snoozed_in_app_json", null)?.let { raw ->
+                val obj = JSONObject(raw)
+                obj.keys().forEach { pkg ->
+                    rawInApp[pkg] = obj.optBoolean(pkg, false)
+                }
+            }
+
+            val activeSnoozes = mutableMapOf<String, Long>()
+            val activeDurations = mutableMapOf<String, Long>()
+            breakFromInAppSource.clear()
+            var expiredOnColdLoad = false
+
+            prefs.getString("snoozed_apps_json", null)?.let { raw ->
+                val obj = JSONObject(raw)
+                obj.keys().forEach { pkg ->
+                    val expiry = obj.optLong(pkg, 0L)
+                    if (expiry > nowMillis) {
+                        activeSnoozes[pkg] = expiry
+                        rawDurations[pkg]?.let { activeDurations[pkg] = it }
+                        breakFromInAppSource[pkg] = rawInApp[pkg] ?: false
+                    } else if (expiry > 0L) {
+                        expiredOnColdLoad = true
+                        val cooldownUntil = expiry + ShieldPolicyRules.POST_BREAK_COOLDOWN_MS
+                        if (cooldownUntil > nowMillis) {
+                            parsedCooldowns[pkg] = maxOf(parsedCooldowns[pkg] ?: 0L, cooldownUntil)
+                        }
+                    }
+                }
+            }
+
+            _snoozedApps.value = activeSnoozes
+            _snoozedDurations.value = activeDurations
+            _appUnlockCooldowns.value = parsedCooldowns
+            if (expiredOnColdLoad) {
+                saveBreakStateToPrefs(nowMillis)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun setFocusIntensity(intensity: FocusIntensity) {
@@ -2566,6 +2890,8 @@ class OpalRepository private constructor(private val context: Context) {
         val activeSnoozes = _snoozedApps.value.filterValues { it > nowMillis }
         if (activeSnoozes.size != _snoozedApps.value.size) {
             _snoozedApps.value = activeSnoozes
+            _snoozedDurations.value = _snoozedDurations.value.filterKeys { it in activeSnoozes }
+            breakFromInAppSource.keys.retainAll(activeSnoozes.keys)
         }
 
         // Reset daily screen time per app to 0 while keeping manual isBlocked shields and limits intact
@@ -2623,7 +2949,9 @@ class OpalRepository private constructor(private val context: Context) {
         recalculateDailyStats(resetApps, nowMillis)
         saveFocusProgressToPrefs(updated, nowMillis)
         saveAppShieldOverridesToPrefs()
+        saveBreakStateToPrefs(nowMillis)
         syncStreakFromFocusHistory(nowMillis)
+        syncTodayIntentionForDate(todayKey)
         return true
     }
 
@@ -2853,5 +3181,191 @@ class OpalRepository private constructor(private val context: Context) {
                 blockedAppPackageNames = emptySet()
             )
         )
+    }
+
+    fun saveTodayIntention(
+        intentionText: String,
+        mood: IntentionMood,
+        reflectionText: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val todayKey = currentLocalDateKey(nowMillis)
+        val entry = DailyIntentionEntry(
+            dateKey = todayKey,
+            intentionText = intentionText.trim(),
+            mood = mood,
+            reflectionText = reflectionText.trim(),
+            updatedAtMillis = nowMillis
+        )
+        _todayIntention.value = entry
+        val updatedHistory = (_dailyIntentionHistory.value.filter { it.dateKey != todayKey } + entry)
+            .sortedByDescending { it.dateKey }
+            .take(90)
+        _dailyIntentionHistory.value = updatedHistory
+        saveDailyIntentionsToPrefs(updatedHistory)
+    }
+
+    private fun getOrCreateSoundscapeEngine(): AmbientSoundscapeEngine {
+        return soundscapeEngine ?: AmbientSoundscapeEngine().also { soundscapeEngine = it }
+    }
+
+    private fun releaseSoundscapeEngine() {
+        try {
+            soundscapeEngine?.release()
+        } catch (_: Throwable) {
+        }
+        soundscapeEngine = null
+    }
+
+    fun selectSoundscapeTrack(track: SoundscapeTrack) {
+        val updated = _soundscapePreferences.value.copy(selectedTrack = track)
+        _soundscapePreferences.value = updated
+        try {
+            soundscapeEngine?.setTrack(track)
+        } catch (_: Throwable) {
+        }
+        persistSoundscapePreferences(updated)
+    }
+
+    fun cycleSoundscapeTrack() {
+        val tracks = SoundscapeTrack.values()
+        val current = _soundscapePreferences.value.selectedTrack
+        val next = tracks[(tracks.indexOf(current) + 1) % tracks.size]
+        selectSoundscapeTrack(next)
+    }
+
+    fun toggleSoundscapePlayback() {
+        setSoundscapePlaying(!_soundscapePreferences.value.isPlaying)
+    }
+
+    fun setSoundscapePlaying(play: Boolean) {
+        val current = _soundscapePreferences.value
+        if (current.isPlaying == play) return
+        val updated = current.copy(isPlaying = play)
+        _soundscapePreferences.value = updated
+        try {
+            if (play) {
+                getOrCreateSoundscapeEngine().start(updated.selectedTrack, updated.volume)
+            } else {
+                soundscapeEngine?.stop()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun setSoundscapeVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        val updated = _soundscapePreferences.value.copy(volume = clamped)
+        _soundscapePreferences.value = updated
+        try {
+            soundscapeEngine?.setVolume(clamped)
+        } catch (_: Throwable) {
+        }
+        persistSoundscapePreferences(updated)
+    }
+
+    fun setSoundscapeSyncWithSession(sync: Boolean) {
+        val updated = _soundscapePreferences.value.copy(syncWithFocusSession = sync)
+        _soundscapePreferences.value = updated
+        persistSoundscapePreferences(updated)
+    }
+
+    fun updateSoundscapePreferences(state: AmbientSoundscapeState) {
+        val safeState = state.copy(
+            volume = state.volume.coerceIn(0f, 1f),
+            isPlaying = false
+        )
+        _soundscapePreferences.value = safeState
+        persistSoundscapePreferences(safeState)
+    }
+
+    private fun persistSoundscapePreferences(state: AmbientSoundscapeState) {
+        try {
+            context.getSharedPreferences("apex_soundscape_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("selectedTrack", state.selectedTrack.name)
+                .putFloat("volume", state.volume)
+                .putBoolean("syncWithFocusSession", state.syncWithFocusSession)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncTodayIntentionForDate(todayKey: String) {
+        val match = _dailyIntentionHistory.value.firstOrNull { it.dateKey == todayKey }
+        _todayIntention.value = match ?: DailyIntentionEntry(dateKey = todayKey)
+    }
+
+    private fun loadDailyIntentionsFromPrefs(nowMillis: Long = System.currentTimeMillis()) {
+        val todayKey = currentLocalDateKey(nowMillis)
+        try {
+            val prefs = context.getSharedPreferences("apex_intentions_prefs", Context.MODE_PRIVATE)
+            val raw = prefs.getString("intentions_json", null)
+            if (raw != null) {
+                val arr = JSONArray(raw)
+                val parsed = mutableListOf<DailyIntentionEntry>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val dateKey = obj.optString("dateKey", "")
+                    if (dateKey.isBlank()) continue
+                    val moodName = obj.optString("mood", IntentionMood.CALM.name)
+                    val mood = IntentionMood.values().firstOrNull { it.name == moodName }
+                        ?: IntentionMood.CALM
+                    parsed.add(
+                        DailyIntentionEntry(
+                            dateKey = dateKey,
+                            intentionText = obj.optString("intentionText", ""),
+                            mood = mood,
+                            reflectionText = obj.optString("reflectionText", ""),
+                            updatedAtMillis = obj.optLong("updatedAtMillis", 0L)
+                        )
+                    )
+                }
+                val sorted = parsed.sortedByDescending { it.dateKey }.take(90)
+                _dailyIntentionHistory.value = sorted
+            }
+        } catch (_: Exception) {
+        }
+        syncTodayIntentionForDate(todayKey)
+    }
+
+    private fun saveDailyIntentionsToPrefs(entries: List<DailyIntentionEntry>) {
+        try {
+            val arr = JSONArray()
+            for (entry in entries.take(90)) {
+                arr.put(
+                    JSONObject().apply {
+                        put("dateKey", entry.dateKey)
+                        put("intentionText", entry.intentionText)
+                        put("mood", entry.mood.name)
+                        put("reflectionText", entry.reflectionText)
+                        put("updatedAtMillis", entry.updatedAtMillis)
+                    }
+                )
+            }
+            context.getSharedPreferences("apex_intentions_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("intentions_json", arr.toString())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadSoundscapePreferencesFromPrefs() {
+        try {
+            val prefs = context.getSharedPreferences("apex_soundscape_prefs", Context.MODE_PRIVATE)
+            val trackName = prefs.getString("selectedTrack", SoundscapeTrack.MIDNIGHT_RAIN.name)
+            val track = SoundscapeTrack.values().firstOrNull { it.name == trackName }
+                ?: SoundscapeTrack.MIDNIGHT_RAIN
+            val vol = prefs.getFloat("volume", 0.55f).coerceIn(0f, 1f)
+            val sync = prefs.getBoolean("syncWithFocusSession", true)
+            _soundscapePreferences.value = AmbientSoundscapeState(
+                selectedTrack = track,
+                isPlaying = false,
+                volume = vol,
+                syncWithFocusSession = sync
+            )
+        } catch (_: Exception) {
+        }
     }
 }

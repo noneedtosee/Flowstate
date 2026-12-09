@@ -51,20 +51,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
+import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.FocusProgressState
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
 import com.example.ui.components.AppDailyLimitEditorSheet
+import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.opalSpringClickable
@@ -109,6 +114,7 @@ fun ShieldTab(
     onRefreshUsage: () -> Unit,
     activeShieldPreset: ShieldPreset = ShieldPreset.CUSTOM,
     snoozedApps: Map<String, Long> = emptyMap(),
+    snoozedDurations: Map<String, Long> = emptyMap(),
     appUnlockCooldowns: Map<String, Long> = emptyMap(),
     appDailyUnlockCounts: Map<String, Int> = emptyMap(),
     onApplyShieldPreset: (ShieldPreset) -> Unit = {},
@@ -117,8 +123,10 @@ fun ShieldTab(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(ShieldAppFilter.ALL) }
+    var selectedCategory by remember { mutableStateOf<AppCategory?>(null) }
     var editingLimitApp by remember { mutableStateOf<AppItem?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -162,17 +170,25 @@ fun ShieldTab(
             .sortedBy { it.third }
     }
 
-    val filteredApps = remember(apps, searchQuery, selectedFilter) {
+    val categoryCounts = remember(apps) {
+        AppCategory.values().mapNotNull { category ->
+            val count = apps.count { it.category == category }
+            if (count > 0) category to count else null
+        }
+    }
+
+    val filteredApps = remember(apps, searchQuery, selectedFilter, selectedCategory) {
         apps.filter { app ->
             val matchesFilter = when (selectedFilter) {
                 ShieldAppFilter.ALL -> true
                 ShieldAppFilter.DISTRACTING -> app.isDistracting
                 ShieldAppFilter.BLOCKED -> app.isBlocked
             }
+            val matchesCategory = selectedCategory == null || app.category == selectedCategory
             val matchesQuery = searchQuery.isBlank() ||
                 app.appName.contains(searchQuery.trim(), ignoreCase = true) ||
                 app.packageName.contains(searchQuery.trim(), ignoreCase = true)
-            matchesFilter && matchesQuery
+            matchesFilter && matchesCategory && matchesQuery
         }
     }
 
@@ -562,6 +578,7 @@ fun ShieldTab(
                                     .width(156.dp)
                                     .heightIn(min = 58.dp)
                                     .opalSpringClickable(shape = RoundedCornerShape(13.dp)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onApplyShieldPreset(preset)
                                     }
                                     .background(
@@ -605,13 +622,13 @@ fun ShieldTab(
             }
         }
 
-        // Live Unlocks & Post-Break Cooldowns Card
+        // Live Break Chips & Post-Break Cooldowns Card
         if (activeUnlocks.isNotEmpty() || activeCooldowns.isNotEmpty()) {
             OpalStaggeredReveal(index = 5) {
                 OpalGlassSurface(
                     shape = RoundedCornerShape(18.dp),
                     elevated = true,
-                    borderColor = AccentAmber,
+                    borderColor = if (activeUnlocks.isNotEmpty()) AccentTeal else AccentAmber,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shield_active_breaks_card")
@@ -620,127 +637,264 @@ fun ShieldTab(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Timer,
-                                contentDescription = "Active Breaks & Cooldowns",
-                                tint = AccentAmber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "LIVE BREAKS & REPEAT COOLDOWNS",
-                                color = AccentAmber,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono,
-                                letterSpacing = 0.9.sp
-                            )
-                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Timer,
+                                    contentDescription = "Active Breaks & Cooldowns",
+                                    tint = if (activeUnlocks.isNotEmpty()) AccentTeal else AccentAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Live Breaks & Cooldowns",
+                                    color = MonoPureWhite,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = EditorialSans
+                                )
+                            }
 
-                        activeUnlocks.forEach { (pkg, name, remMs) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MonoSurface)
-                                    .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = name,
-                                        color = MonoPureWhite,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = EditorialSans,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Unlocked • Re-blocks in ${ShieldPolicyRules.formatRemainingClock(remMs)}",
-                                        color = AccentTeal,
-                                        fontSize = 11.sp,
-                                        fontFamily = PrecisionMono
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = AccentCoralSoft,
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(0.7.dp, AccentCoral.copy(alpha = 0.6f)),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .opalSpringClickable(shape = RoundedCornerShape(9.dp)) {
-                                            onRelockAppNow(pkg)
-                                        }
-                                        .testTag("relock_now_$pkg")
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (activeUnlocks.isNotEmpty()) {
+                                    Surface(
+                                        color = AccentTealSoft,
+                                        shape = RoundedCornerShape(7.dp),
+                                        border = BorderStroke(0.6.dp, AccentTeal.copy(alpha = 0.5f))
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Lock,
-                                            contentDescription = "Re-lock $name now",
-                                            tint = AccentCoral,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "RE-LOCK",
-                                            color = AccentCoral,
-                                            fontSize = 10.sp,
+                                            text = "${activeUnlocks.size} LIVE",
+                                            color = AccentTeal,
+                                            fontSize = 9.sp,
                                             fontWeight = FontWeight.Black,
-                                            fontFamily = PrecisionMono
+                                            fontFamily = PrecisionMono,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                if (activeCooldowns.isNotEmpty()) {
+                                    Surface(
+                                        color = AccentAmberSoft,
+                                        shape = RoundedCornerShape(7.dp),
+                                        border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f))
+                                    ) {
+                                        Text(
+                                            text = "${activeCooldowns.size} COOL",
+                                            color = AccentAmber,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = PrecisionMono,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
                             }
                         }
 
-                        activeCooldowns.forEach { (_, name, remMs) ->
-                            Row(
+                        activeUnlocks.forEach { (pkg, name, remMs) ->
+                            val totalBreakMs = (snoozedDurations[pkg] ?: remMs).coerceAtLeast(remMs).coerceAtLeast(1L)
+                            val breakFraction = (remMs.toFloat() / totalBreakMs.toFloat()).coerceIn(0.04f, 1f)
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(13.dp))
                                     .background(MonoSurface)
-                                    .border(0.6.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .border(0.7.dp, AccentTeal.copy(alpha = 0.4f), RoundedCornerShape(13.dp))
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = name,
-                                        color = MonoPureWhite,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = EditorialSans,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Post-break cooldown • Locked from new pass",
-                                        color = MonoMuted,
-                                        fontSize = 11.sp,
-                                        fontFamily = EditorialSans
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AppPackageIcon(
+                                            packageName = pkg,
+                                            appName = name,
+                                            size = 34.dp,
+                                            cornerRadius = 10.dp,
+                                            badgeColor = AccentTeal,
+                                            showStatusDot = true
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = name,
+                                                    color = MonoPureWhite,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = EditorialSans,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Surface(
+                                                    color = AccentTealSoft,
+                                                    shape = RoundedCornerShape(5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = ShieldPolicyRules.formatRemainingClock(remMs),
+                                                        color = AccentTeal,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontFamily = PrecisionMono,
+                                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "On break • Auto-shields at zero",
+                                                color = MonoSilver,
+                                                fontSize = 10.sp,
+                                                fontFamily = EditorialSans
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        color = AccentCoralSoft,
+                                        shape = RoundedCornerShape(9.dp),
+                                        border = BorderStroke(0.75.dp, AccentCoral.copy(alpha = 0.65f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .opalSpringClickable(shape = RoundedCornerShape(9.dp)) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onRelockAppNow(pkg)
+                                            }
+                                            .testTag("relock_now_$pkg")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = "Re-lock $name now",
+                                                tint = AccentCoral,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "RE-LOCK",
+                                                color = AccentCoral,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = PrecisionMono
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(MonoSurfaceHighlight)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(breakFraction)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(OpalPrismLinearBrush)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    color = AccentAmberSoft,
-                                    shape = RoundedCornerShape(8.dp)
+                            }
+                        }
+
+                        activeCooldowns.forEach { (pkg, name, remMs) ->
+                            val cooldownFraction = (
+                                remMs.toFloat() / ShieldPolicyRules.POST_BREAK_COOLDOWN_MS.toFloat()
+                                ).coerceIn(0.04f, 1f)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(MonoSurface)
+                                    .border(0.65.dp, AccentAmber.copy(alpha = 0.4f), RoundedCornerShape(13.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = ShieldPolicyRules.formatRemainingClock(remMs),
-                                        color = AccentAmber,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = PrecisionMono,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        AppPackageIcon(
+                                            packageName = pkg,
+                                            appName = name,
+                                            size = 34.dp,
+                                            cornerRadius = 10.dp,
+                                            badgeColor = AccentAmber
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = name,
+                                                color = MonoPureWhite,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Post-break cooldown • Pass locked",
+                                                color = MonoMuted,
+                                                fontSize = 10.sp,
+                                                fontFamily = EditorialSans
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        color = AccentAmberSoft,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(0.6.dp, AccentAmber.copy(alpha = 0.5f))
+                                    ) {
+                                        Text(
+                                            text = ShieldPolicyRules.formatRemainingClock(remMs),
+                                            color = AccentAmber,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = PrecisionMono,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(MonoSurfaceHighlight)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(cooldownFraction)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(AccentAmber)
                                     )
                                 }
                             }
@@ -828,6 +982,7 @@ fun ShieldTab(
                                     .weight(1f)
                                     .height(48.dp)
                                     .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         selectedFilter = filter
                                     }
                                     .background(
@@ -853,24 +1008,148 @@ fun ShieldTab(
                         }
                     }
 
+                    if (categoryCounts.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val allCatSelected = selectedCategory == null
+                            Surface(
+                                color = if (allCatSelected) AccentTealSoft else MonoSurface,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (allCatSelected) 0.9.dp else 0.65.dp,
+                                    brush = if (allCatSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedCategory = null
+                                    }
+                                    .testTag("shield_category_all")
+                            ) {
+                                Text(
+                                    text = "All Categories",
+                                    color = if (allCatSelected) AccentTeal else MonoSilver,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (allCatSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFamily = EditorialSans,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                )
+                            }
+
+                            categoryCounts.forEach { (category, count) ->
+                                val isCatSelected = selectedCategory == category
+                                Surface(
+                                    color = if (isCatSelected) AccentTealSoft else MonoSurface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        width = if (isCatSelected) 0.9.dp else 0.65.dp,
+                                        brush = if (isCatSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedCategory = if (isCatSelected) null else category
+                                        }
+                                        .testTag("shield_category_${category.name.lowercase()}")
+                                ) {
+                                    Text(
+                                        text = "${category.displayName} ($count)",
+                                        color = if (isCatSelected) AccentTeal else MonoSilver,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontFamily = EditorialSans,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (filteredApps.isEmpty()) {
-                        Text(
-                            text = if (apps.isEmpty()) {
-                                "No launchable apps detected on this device."
-                            } else {
-                                "No installed apps match \"$searchQuery\"."
-                            },
-                            color = MonoMuted,
-                            fontSize = 12.sp,
-                            fontFamily = EditorialSans,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (apps.isEmpty()) {
+                                    "No launchable apps detected on this device."
+                                } else {
+                                    "No installed apps match your current filters."
+                                },
+                                color = MonoMuted,
+                                fontSize = 12.sp,
+                                fontFamily = EditorialSans
+                            )
+                            if (apps.isNotEmpty() && (selectedCategory != null || searchQuery.isNotBlank() || selectedFilter != ShieldAppFilter.ALL)) {
+                                Surface(
+                                    color = OpalGlassCardElevated,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.75.dp, OpalActiveBorderBrush),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            searchQuery = ""
+                                            selectedFilter = ShieldAppFilter.ALL
+                                            selectedCategory = null
+                                        }
+                                        .testTag("shield_reset_filters_button")
+                                ) {
+                                    Text(
+                                        text = "Reset filters",
+                                        color = AccentTeal,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = EditorialSans,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             filteredApps.forEach { app ->
+                                val activeBreakRemMs = snoozedApps[app.packageName]
+                                    ?.let { (it - nowMillis).coerceAtLeast(0L) }
+                                    ?.takeIf { it > 0L }
+                                val activeCooldownRemMs = if (activeBreakRemMs == null) {
+                                    appUnlockCooldowns[app.packageName]
+                                        ?.let { (it - nowMillis).coerceAtLeast(0L) }
+                                        ?.takeIf { it > 0L }
+                                } else {
+                                    null
+                                }
                                 val rowAccent = when {
+                                    activeBreakRemMs != null -> AccentTeal
+                                    app.isLimitExceeded -> AccentCoral
+                                    app.isApproachingLimit -> AccentAmber
+                                    app.isBlocked -> AccentTeal
+                                    else -> MonoSilver
+                                }
+                                val limitPillBg = when {
+                                    app.isLimitExceeded -> AccentCoralSoft
+                                    app.isApproachingLimit -> AccentAmberSoft
+                                    app.isBlocked -> AccentTealSoft
+                                    else -> MonoSurface
+                                }
+                                val limitPillBorder = when {
+                                    app.isLimitExceeded -> AccentCoral.copy(alpha = 0.6f)
+                                    app.isApproachingLimit -> AccentAmber.copy(alpha = 0.6f)
+                                    app.isBlocked -> AccentTeal.copy(alpha = 0.5f)
+                                    else -> MonoBorderStrong
+                                }
+                                val limitPillText = when {
                                     app.isLimitExceeded -> AccentCoral
                                     app.isApproachingLimit -> AccentAmber
                                     app.isBlocked -> AccentTeal
@@ -883,8 +1162,8 @@ fun ShieldTab(
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(OpalGlassCardElevated)
                                         .border(
-                                            width = if (app.isBlocked) 0.8.dp else 0.6.dp,
-                                            brush = if (app.isBlocked) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                            width = if (app.isBlocked || activeBreakRemMs != null) 0.85.dp else 0.6.dp,
+                                            brush = if (app.isBlocked || activeBreakRemMs != null) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                             shape = RoundedCornerShape(14.dp)
                                         )
                                         .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -898,18 +1177,13 @@ fun ShieldTab(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.weight(1f)
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        when {
-                                                            app.isLimitExceeded -> AccentCoral
-                                                            app.isApproachingLimit -> AccentAmber
-                                                            app.isBlocked -> AccentTeal
-                                                            else -> MonoDim
-                                                        }
-                                                    )
+                                            AppPackageIcon(
+                                                packageName = app.packageName,
+                                                appName = app.appName,
+                                                size = 38.dp,
+                                                cornerRadius = 11.dp,
+                                                badgeColor = rowAccent,
+                                                showStatusDot = app.isBlocked || activeBreakRemMs != null
                                             )
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
@@ -928,6 +1202,38 @@ fun ShieldTab(
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                     when {
+                                                        activeBreakRemMs != null -> {
+                                                            Surface(
+                                                                color = AccentTealSoft,
+                                                                shape = RoundedCornerShape(5.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "BREAK ${ShieldPolicyRules.formatRemainingClock(activeBreakRemMs)}",
+                                                                    color = AccentTeal,
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontFamily = PrecisionMono,
+                                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        activeCooldownRemMs != null -> {
+                                                            Surface(
+                                                                color = AccentAmberSoft,
+                                                                shape = RoundedCornerShape(5.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "COOL ${ShieldPolicyRules.formatRemainingClock(activeCooldownRemMs)}",
+                                                                    color = AccentAmber,
+                                                                    fontSize = 8.sp,
+                                                                    fontWeight = FontWeight.Black,
+                                                                    fontFamily = PrecisionMono,
+                                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
                                                         app.isLimitExceeded -> {
                                                             Surface(
                                                                 color = AccentCoralSoft,
@@ -960,19 +1266,10 @@ fun ShieldTab(
                                                         }
                                                     }
                                                 }
-                                                val limitLabel = if (app.dailyLimitMinutes <= 0) {
-                                                    "No limit"
-                                                } else {
-                                                    "${app.dailyLimitMinutes}m limit"
-                                                }
                                                 val unlockSuffix = if (unlocksToday > 0) " • ${unlocksToday}x break" else ""
                                                 Text(
-                                                    text = "${app.category.displayName} • ${app.usageMinutesToday}m used / $limitLabel$unlockSuffix",
-                                                    color = when {
-                                                        app.isLimitExceeded -> AccentCoral
-                                                        app.isApproachingLimit -> AccentAmber
-                                                        else -> MonoMuted
-                                                    },
+                                                    text = "${app.category.displayName}$unlockSuffix",
+                                                    color = MonoMuted,
                                                     fontSize = 11.sp,
                                                     fontFamily = EditorialSans,
                                                     maxLines = 1,
@@ -983,13 +1280,50 @@ fun ShieldTab(
 
                                         Spacer(modifier = Modifier.width(6.dp))
 
+                                        if (activeBreakRemMs != null) {
+                                            Surface(
+                                                color = AccentCoralSoft,
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(0.7.dp, AccentCoral.copy(alpha = 0.65f)),
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onRelockAppNow(app.packageName)
+                                                    }
+                                                    .testTag("app_row_relock_${app.packageName}")
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Lock,
+                                                        contentDescription = "Re-lock ${app.appName}",
+                                                        tint = AccentCoral,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                    Text(
+                                                        text = "RE-LOCK",
+                                                        color = AccentCoral,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontFamily = PrecisionMono
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                        }
+
                                         Surface(
-                                            color = MonoSurface,
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(0.6.dp, MonoBorderStrong),
+                                            color = limitPillBg,
+                                            shape = RoundedCornerShape(9.dp),
+                                            border = BorderStroke(0.7.dp, limitPillBorder),
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                .opalSpringClickable(shape = RoundedCornerShape(9.dp)) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     editingLimitApp = app
                                                 }
                                                 .testTag("edit_limit_${app.packageName}")
@@ -1001,16 +1335,21 @@ fun ShieldTab(
                                                 Icon(
                                                     imageVector = Icons.Default.Edit,
                                                     contentDescription = "Edit daily limit for ${app.appName}",
-                                                    tint = AccentTeal,
+                                                    tint = limitPillText,
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
-                                                    text = if (app.dailyLimitMinutes <= 0) "∞" else "${app.dailyLimitMinutes}m",
-                                                    color = MonoPureWhite,
+                                                    text = if (app.dailyLimitMinutes <= 0) {
+                                                        "${app.usageMinutesToday}m / ∞"
+                                                    } else {
+                                                        "${app.usageMinutesToday}/${app.dailyLimitMinutes}m"
+                                                    },
+                                                    color = limitPillText,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontFamily = PrecisionMono
+                                                    fontFamily = PrecisionMono,
+                                                    style = TextStyle(fontFeatureSettings = "tnum")
                                                 )
                                             }
                                         }
@@ -1019,7 +1358,10 @@ fun ShieldTab(
 
                                         Switch(
                                             checked = app.isBlocked,
-                                            onCheckedChange = { onToggleAppBlocked(app.packageName) },
+                                            onCheckedChange = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleAppBlocked(app.packageName)
+                                            },
                                             colors = SwitchDefaults.colors(
                                                 checkedThumbColor = MonoPureBlack,
                                                 checkedTrackColor = AccentTeal,

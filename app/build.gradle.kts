@@ -55,6 +55,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {
@@ -83,10 +84,9 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
-    // Unused Firebase AI & App Check dependencies remain commented out:
     // implementation(libs.firebase.ai)
-    // implementation(libs.firebase.appcheck.recaptcha)
-    // implementation(libs.firebase.appcheck.debug)
+    implementation(libs.firebase.appcheck.recaptcha)
+    implementation(libs.firebase.appcheck.debug)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

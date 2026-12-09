@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,14 +24,16 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,12 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.WEEKLY_BUDGET_PRESETS_MINUTES
@@ -71,6 +74,7 @@ import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
+import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -99,9 +103,9 @@ fun WeeklyScreenTimeGoalCard(
     }
 
     val statusBadge = when (progress.thresholdReached) {
-        WeeklyBudgetAlertThreshold.EXCEEDED_100 -> "${progress.percentageUsed}% • OVER GOAL"
-        WeeklyBudgetAlertThreshold.APPROACHING_80 -> "${progress.percentageUsed}% • 80% ALERT"
-        WeeklyBudgetAlertThreshold.NONE -> "${progress.percentageUsed}% USED"
+        WeeklyBudgetAlertThreshold.EXCEEDED_100 -> "${progress.percentageUsed}% • Over goal"
+        WeeklyBudgetAlertThreshold.APPROACHING_80 -> "${progress.percentageUsed}% • 80% alert"
+        WeeklyBudgetAlertThreshold.NONE -> "${progress.percentageUsed}% used"
     }
 
     val semanticAccent = when (progress.thresholdReached) {
@@ -151,12 +155,11 @@ fun WeeklyScreenTimeGoalCard(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "WEEKLY SCREEN TIME GOAL",
+                            text = "Weekly Screen Time Goal",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = "Mon–Sun • ${progress.weekStartKey}",
@@ -192,11 +195,11 @@ fun WeeklyScreenTimeGoalCard(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "SET GOAL",
+                                text = "Set Goal",
                                 color = MonoPureWhite,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
                             )
                         }
                     }
@@ -217,6 +220,7 @@ fun WeeklyScreenTimeGoalCard(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier.testTag("weekly_goal_usage_readout")
                     )
                     Spacer(modifier = Modifier.height(3.dp))
@@ -240,9 +244,10 @@ fun WeeklyScreenTimeGoalCard(
                     Text(
                         text = statusBadge,
                         color = semanticAccent,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                             .testTag("weekly_goal_status_badge")
@@ -345,6 +350,7 @@ fun WeeklyScreenTimeGoalCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WeeklyBudgetPickerDialog(
     initialBudgetMinutes: Int,
@@ -353,213 +359,237 @@ private fun WeeklyBudgetPickerDialog(
     onDismiss: () -> Unit,
     onSave: (Int, Boolean, Boolean) -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptics = LocalHapticFeedback.current
     var selectedMinutes by remember { mutableIntStateOf(initialBudgetMinutes) }
     var alert80 by remember { mutableStateOf(initialAlert80) }
     var alert100 by remember { mutableStateOf(initialAlert100) }
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        containerColor = MonoVoid,
+        contentColor = MonoPureWhite,
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { OpalSheetDragHandle() }
     ) {
-        OpalGlassSurface(
-            shape = RoundedCornerShape(24.dp),
-            elevated = true,
-            highlighted = true,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .widthIn(max = 520.dp)
-                .testTag("weekly_goal_picker_dialog")
+                .padding(bottom = 22.dp)
+                .testTag("weekly_goal_picker_dialog"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "WEEKLY SCREEN TIME BUDGET",
+                    text = "Weekly Screen Time Budget",
                     color = MonoMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = PrecisionMono,
-                    letterSpacing = 1.1.sp
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = EditorialSans
                 )
                 Text(
                     text = "${selectedMinutes / 60}h ${selectedMinutes % 60}m / week (${formatSummaryMinutes((selectedMinutes * 60) / 7)}/day avg)",
                     color = MonoPureWhite,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PrecisionMono,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
+            }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    WEEKLY_BUDGET_PRESETS_MINUTES.forEach { presetMins ->
-                        val isSelected = selectedMinutes == presetMins
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) MonoPureWhite else MonoSurfaceElevated)
-                                .border(
-                                    0.8.dp,
-                                    if (isSelected) MonoPureWhite else MonoBorderHairline,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable { selectedMinutes = presetMins }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("weekly_goal_preset_${presetMins / 60}h")
-                        ) {
-                            Text(
-                                text = "${presetMins / 60}H/WK",
-                                color = if (isSelected) MonoPureBlack else MonoPureWhite,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { selectedMinutes = (selectedMinutes - 60).coerceAtLeast(60) },
-                        border = BorderStroke(0.8.dp, MonoBorderStrong),
-                        shape = RoundedCornerShape(10.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WEEKLY_BUDGET_PRESETS_MINUTES.forEach { presetMins ->
+                    val isSelected = selectedMinutes == presetMins
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("weekly_goal_minus_hour")
+                            .minimumInteractiveComponentSize()
+                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedMinutes = presetMins
+                            }
+                            .background(
+                                color = if (isSelected) MonoPureWhite else MonoSurfaceElevated,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .border(
+                                0.8.dp,
+                                if (isSelected) MonoPureWhite else MonoBorderHairline,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("weekly_goal_preset_${presetMins / 60}h")
                     ) {
                         Text(
-                            text = "-1H",
-                            color = MonoPureWhite,
+                            text = "${presetMins / 60}h/wk",
+                            color = if (isSelected) MonoPureBlack else MonoPureWhite,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { selectedMinutes = (selectedMinutes + 60).coerceAtMost(10080) },
-                        border = BorderStroke(0.8.dp, MonoBorderStrong),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("weekly_goal_plus_hour")
-                    ) {
-                        Text(
-                            text = "+1H",
-                            color = MonoPureWhite,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MonoSurfaceElevated)
-                        .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Alert at 80% budget",
-                            color = MonoPureWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
-                        Switch(
-                            checked = alert80,
-                            onCheckedChange = { alert80 = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MonoPureBlack,
-                                checkedTrackColor = AccentAmber,
-                                uncheckedThumbColor = MonoSilver,
-                                uncheckedTrackColor = MonoDim
-                            )
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Alert when 100% reached",
-                            color = MonoPureWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
-                        Switch(
-                            checked = alert100,
-                            onCheckedChange = { alert100 = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MonoPureBlack,
-                                checkedTrackColor = AccentCoral,
-                                uncheckedThumbColor = MonoSilver,
-                                uncheckedTrackColor = MonoDim
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        border = BorderStroke(0.8.dp, MonoBorderStrong),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                    ) {
-                        Text(
-                            text = "CANCEL",
-                            color = MonoSilver,
-                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
+                            fontFamily = PrecisionMono,
+                            style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
-                    Button(
-                        onClick = { onSave(selectedMinutes, alert80, alert100) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MonoPureWhite,
-                            contentColor = MonoPureBlack
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("weekly_goal_save_button")
-                    ) {
-                        Text(
-                            text = "SAVE GOAL",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedMinutes = (selectedMinutes - 60).coerceAtLeast(60)
+                    },
+                    border = BorderStroke(0.8.dp, MonoBorderStrong),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("weekly_goal_minus_hour")
+                ) {
+                    Text(
+                        text = "-1 hr",
+                        color = MonoPureWhite,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedMinutes = (selectedMinutes + 60).coerceAtMost(10080)
+                    },
+                    border = BorderStroke(0.8.dp, MonoBorderStrong),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("weekly_goal_plus_hour")
+                ) {
+                    Text(
+                        text = "+1 hr",
+                        color = MonoPureWhite,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MonoSurfaceElevated)
+                    .border(0.6.dp, MonoBorderHairline, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Alert at 80% budget",
+                        color = MonoPureWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
+                    )
+                    Switch(
+                        checked = alert80,
+                        onCheckedChange = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            alert80 = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MonoPureBlack,
+                            checkedTrackColor = AccentAmber,
+                            uncheckedThumbColor = MonoSilver,
+                            uncheckedTrackColor = MonoDim
                         )
-                    }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Alert when 100% reached",
+                        color = MonoPureWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
+                    )
+                    Switch(
+                        checked = alert100,
+                        onCheckedChange = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            alert100 = it
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MonoPureBlack,
+                            checkedTrackColor = AccentCoral,
+                            uncheckedThumbColor = MonoSilver,
+                            uncheckedTrackColor = MonoDim
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    border = BorderStroke(0.8.dp, MonoBorderStrong),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = MonoSilver,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans
+                    )
+                }
+                Button(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSave(selectedMinutes, alert80, alert100)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MonoPureWhite,
+                        contentColor = MonoPureBlack
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("weekly_goal_save_button")
+                ) {
+                    Text(
+                        text = "Save Goal",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
                 }
             }
         }

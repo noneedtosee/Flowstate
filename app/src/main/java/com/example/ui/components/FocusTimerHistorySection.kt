@@ -32,7 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ fun FocusTimerHistorySection(
     selectedDateLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     val summary = remember(entries) { summarizeFocusHistory(entries) }
     val dateGroups = remember(entries, sortOrder) {
         groupAndSortFocusHistory(entries, sortOrder)
@@ -104,17 +108,16 @@ fun FocusTimerHistorySection(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "FOCUS TIMER USAGE LOG",
+                            text = "Focus Session Log",
                             color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = selectedDateLabel ?: "Sorted Date-Wise",
                             color = MonoPureWhite,
-                            fontSize = 14.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = EditorialSans
                         )
@@ -125,7 +128,10 @@ fun FocusTimerHistorySection(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .clickable { onToggleSortOrder() }
+                        .opalSpringClickable(shape = RoundedCornerShape(9.dp)) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSortOrder()
+                        }
                         .testTag("focus_history_sort_toggle")
                 ) {
                     Surface(
@@ -147,9 +153,9 @@ fun FocusTimerHistorySection(
                             Text(
                                 text = sortOrder.label,
                                 color = MonoPureWhite,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
                             )
                         }
                     }
@@ -169,19 +175,19 @@ fun FocusTimerHistorySection(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 HistoryMetricCell(
-                    label = "TIMES USED",
+                    label = "Sessions",
                     value = "${summary.totalUses}",
                     accent = AccentTeal,
                     modifier = Modifier.weight(1f)
                 )
                 HistoryMetricCell(
-                    label = "FOCUSED TIME",
+                    label = "Focused",
                     value = formatSummaryMinutes(summary.totalActualSeconds),
                     accent = MonoOffWhite,
                     modifier = Modifier.weight(1f)
                 )
                 HistoryMetricCell(
-                    label = "INTENDED TIME",
+                    label = "Target",
                     value = formatSummaryMinutes(summary.totalIntendedSeconds),
                     accent = MonoSilver,
                     modifier = Modifier.weight(1f)
@@ -214,14 +220,14 @@ fun FocusTimerHistorySection(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (selectedDateLabel != null) {
-                                "NO FOCUS SESSIONS ON THIS DATE"
+                                "No focus sessions on this date"
                             } else {
-                                "NO FOCUS SESSIONS LOGGED YET"
+                                "No focus sessions logged yet"
                             },
                             color = MonoSilver,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -263,10 +269,9 @@ private fun HistoryMetricCell(
         Text(
             text = label,
             color = MonoMuted,
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = PrecisionMono,
-            letterSpacing = 0.6.sp
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = EditorialSans
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -274,7 +279,8 @@ private fun HistoryMetricCell(
             color = accent,
             fontSize = 15.sp,
             fontWeight = FontWeight.Black,
-            fontFamily = PrecisionMono
+            fontFamily = PrecisionMono,
+            style = TextStyle(fontFeatureSettings = "tnum")
         )
     }
 }
@@ -314,15 +320,15 @@ private fun DateGroupHistoryBlock(group: FocusHistoryDateGroup) {
 
                 Surface(
                     color = AccentTealSoft,
-                    shape = RoundedCornerShape(6.dp)
+                    shape = RoundedCornerShape(7.dp)
                 ) {
                     Text(
-                        text = if (group.usesCount == 1) "1 USE" else "${group.usesCount} USES",
+                        text = if (group.usesCount == 1) "1 session" else "${group.usesCount} sessions",
                         color = AccentTeal,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -384,11 +390,11 @@ private fun FocusHistoryEntryRow(entry: FocusTimerHistoryEntry) {
                 shape = RoundedCornerShape(6.dp)
             ) {
                 Text(
-                    text = if (entry.completedNaturally) "COMPLETED" else "ENDED EARLY",
+                    text = if (entry.completedNaturally) "Completed" else "Ended early",
                     color = if (entry.completedNaturally) AccentTeal else MonoSilver,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = EditorialSans,
                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
@@ -402,21 +408,20 @@ private fun FocusHistoryEntryRow(entry: FocusTimerHistoryEntry) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Time: ${entry.formattedActual} / Intended: ${entry.formattedIntended}",
+                text = "${entry.formattedActual} focused of ${entry.formattedIntended}",
                 color = MonoSilver,
-                fontSize = 10.sp,
-                fontFamily = PrecisionMono
+                fontSize = 11.sp,
+                fontFamily = PrecisionMono,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
-
-            if (entry.earnedPoints > 0) {
-                Text(
-                    text = "+${entry.earnedPoints} PTS",
-                    color = AccentTeal,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = PrecisionMono
-                )
-            }
+            Text(
+                text = "${(entry.completionRatio * 100).toInt()}%",
+                color = if (entry.completedNaturally) AccentTeal else MonoSilver,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = PrecisionMono,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))

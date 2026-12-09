@@ -48,8 +48,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -72,7 +70,8 @@ fun GuidedOnboardingDialog(
     onCompleteOnboarding: (weeklyBudgetMinutes: Int) -> Unit,
     onSkipOnboarding: () -> Unit,
     apps: List<AppItem> = emptyList(),
-    onToggleAppBlocked: (String) -> Unit = {}
+    onToggleAppBlocked: (String) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var stepIndex by remember { mutableIntStateOf(0) }
@@ -108,19 +107,12 @@ fun GuidedOnboardingDialog(
     val totalSteps = 4
     val stepTitles = listOf("WELCOME", "PERMISSIONS", "APP SHIELD", "GOAL & BACKUP")
 
-    Dialog(
-        onDismissRequest = onSkipOnboarding,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Surface(
+        color = MonoPureBlack,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("guided_onboarding_dialog")
     ) {
-        Surface(
-            color = MonoPureBlack,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("guided_onboarding_dialog")
-        ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
@@ -298,4 +290,3 @@ fun GuidedOnboardingDialog(
             }
         }
     }
-}

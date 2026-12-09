@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,12 +33,15 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -51,13 +54,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -83,6 +87,7 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.PrecisionMono
@@ -131,7 +136,7 @@ suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
         val webClientId = if (webClientIdRes != 0) activity.getString(webClientIdRes).trim() else ""
         if (webClientId.isEmpty() || FirebaseApp.getApps(activity).isEmpty()) {
             return Result.failure(
-                IllegalStateException("Google Sign-In is not configured in this APK. Add GOOGLE_SERVICES_JSON secret on GitHub, rebuild, and install the new APK.")
+                IllegalStateException("Google Sign-In is missing google-services.json in this GitHub APK. Add GOOGLE_SERVICES_JSON or FIREBASE_API_KEY to GitHub Actions Secrets, re-run the workflow, and install the new APK.")
             )
         }
 
@@ -198,7 +203,7 @@ fun GoogleSignInButton(
     onSignedIn: (FirebaseUser) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
-    label: String = "SIGN IN WITH GOOGLE"
+    label: String = "Sign in with Google"
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -239,10 +244,10 @@ fun GoogleSignInButton(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "SIGNING IN...",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = PrecisionMono
+                text = "Signing in...",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = EditorialSans
             )
         } else {
             Icon(
@@ -254,14 +259,15 @@ fun GoogleSignInButton(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = PrecisionMono
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = EditorialSans
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudSyncDialog(
     weeklyGoal: WeeklyScreenTimeGoal,
@@ -274,8 +280,10 @@ fun CloudSyncDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val cloudRepo = remember(context) { CloudBackupRepository.createOrNull(context) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var currentUser by remember { mutableStateOf(currentFirebaseUserOrNull(context)) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -298,65 +306,63 @@ fun CloudSyncDialog(
 
     BackHandler(onBack = onDismiss)
 
-    Dialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        sheetState = sheetState,
+        containerColor = MonoVoid,
+        contentColor = MonoPureWhite,
+        scrimColor = MonoPureBlack.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = { OpalSheetDragHandle() }
     ) {
-        OpalGlassSurface(
-            elevated = true,
-            highlighted = currentUser != null,
-            shape = RoundedCornerShape(26.dp),
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 560.dp)
-                .testTag("cloud_sync_dialog")
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .testTag("cloud_sync_dialog"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (currentUser != null) AccentTealSoft else OpalGlassCardElevated)
-                        ) {
-                            Icon(
-                                imageVector = if (currentUser != null) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                                contentDescription = "Cloud Backup Status",
-                                tint = if (currentUser != null) AccentTeal else MonoSilver,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "HYBRID STORAGE // CLOUD SYNC",
-                                color = MonoMuted,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = if (currentUser != null) "Cloud Backup Connected" else "Local-Only Mode Active",
-                                color = MonoPureWhite,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = EditorialSans
-                            )
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (currentUser != null) AccentTealSoft else OpalGlassCardElevated)
+                    ) {
+                        Icon(
+                            imageVector = if (currentUser != null) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                            contentDescription = "Cloud Backup Status",
+                            tint = if (currentUser != null) AccentTeal else MonoSilver,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Cloud Sync",
+                            color = MonoMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = if (currentUser != null) "Cloud Backup Connected" else "Local-Only Mode Active",
+                            color = MonoPureWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
+                        )
+                    }
+                }
 
                     IconButton(
                         onClick = onDismiss,
@@ -383,11 +389,11 @@ fun CloudSyncDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "ON-DEVICE FIRST, CLOUD OPTIONAL",
+                            text = "On-device first, cloud optional",
                             color = AccentTeal,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = EditorialSans
                         )
                         Text(
                             text = "All screen time telemetry, focus streaks, and routines stay stored locally with zero background network drain. Sign in with Google only when you want encrypted cloud backup & restore across devices.",
@@ -400,6 +406,7 @@ fun CloudSyncDialog(
 
                     GoogleSignInButton(
                         onSignedIn = { user ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             currentUser = user
                             statusMessage = "Signed in as ${user.email ?: user.displayName ?: "Google User"}."
                         },
@@ -422,11 +429,11 @@ fun CloudSyncDialog(
                             .testTag("cloud_sync_continue_offline")
                     ) {
                         Text(
-                            text = "CONTINUE LOCAL-ONLY",
+                            text = "Continue Local-Only",
                             color = MonoOffWhite,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
                         )
                     }
                 } else {
@@ -470,16 +477,18 @@ fun CloudSyncDialog(
                             Text(
                                 text = "Last backup: $updatedTime",
                                 color = AccentTeal,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
                             if (cloudProfile != null) {
                                 Text(
-                                    text = "Cloud goal: ${formatSummaryMinutes((cloudProfile?.weeklyBudgetMinutes ?: 1680) * 60)}/wk • ${cloudProfile?.careerPoints ?: 0} PTS",
+                                    text = "Cloud goal: ${formatSummaryMinutes((cloudProfile?.weeklyBudgetMinutes ?: 1680) * 60)}/wk",
                                     color = MonoSilver,
-                                    fontSize = 10.sp,
-                                    fontFamily = PrecisionMono
+                                    fontSize = 11.sp,
+                                    fontFamily = PrecisionMono,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
                                 )
                             }
                         }
@@ -487,6 +496,7 @@ fun CloudSyncDialog(
                         Button(
                             onClick = {
                                 if (!isWorking && cloudRepo != null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     scope.launch {
                                         isWorking = true
                                         statusMessage = "Backing up settings, routines, and daily history..."
@@ -526,16 +536,17 @@ fun CloudSyncDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isWorking) "SYNCING..." else "BACK UP TO CLOUD",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                text = if (isWorking) "Syncing..." else "Back up to Cloud",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
                             )
                         }
 
                         OutlinedButton(
                             onClick = {
                                 if (!isWorking && cloudRepo != null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     scope.launch {
                                         isWorking = true
                                         statusMessage = "Restoring cloud snapshot..."
@@ -570,17 +581,18 @@ fun CloudSyncDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "RESTORE FROM CLOUD",
+                                text = "Restore from Cloud",
                                 color = MonoPureWhite,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
                             )
                         }
 
                         OutlinedButton(
                             onClick = {
                                 if (!isWorking) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     scope.launch {
                                         isWorking = true
                                         signOutWithCredentialClear(context)
@@ -606,11 +618,11 @@ fun CloudSyncDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "SIGN OUT (KEEP LOCAL DATA)",
+                                text = "Sign Out (Keep Local Data)",
                                 color = MonoSilver,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
                             )
                         }
                     }
@@ -635,6 +647,5 @@ fun CloudSyncDialog(
                     }
                 }
             }
-        }
     }
 }

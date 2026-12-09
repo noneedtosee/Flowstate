@@ -67,6 +67,7 @@ import com.example.model.AppItem
 import com.example.model.Routine
 import com.example.model.RoutineCategory
 import com.example.model.RoutineDifficulty
+import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalPrimaryPillButton
 import com.example.ui.components.OpalSectionHeader
@@ -280,12 +281,12 @@ fun RoutinesTab(
         }
 
         filteredRoutines.forEachIndexed { index, routine ->
-            val selectedAppNames = remember(routine.blockedAppPackageNames, appsByPackage) {
-                routine.blockedAppPackageNames.mapNotNull { pkg ->
-                    appsByPackage[pkg]?.appName ?: pkg.substringAfterLast('.').replaceFirstChar {
+            val selectedAppEntries = remember(routine.blockedAppPackageNames, appsByPackage) {
+                routine.blockedAppPackageNames.map { pkg ->
+                    pkg to (appsByPackage[pkg]?.appName ?: pkg.substringAfterLast('.').replaceFirstChar {
                         if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
-                    }
-                }.sorted()
+                    })
+                }.sortedBy { it.second }
             }
 
             OpalStaggeredReveal(index = index) {
@@ -457,17 +458,17 @@ fun RoutinesTab(
                                         Icon(
                                             imageVector = Icons.Default.Shield,
                                             contentDescription = "Blocked apps",
-                                            tint = if (selectedAppNames.isNotEmpty() && routine.isEnabled) AccentTeal else MonoPureWhite,
+                                            tint = if (selectedAppEntries.isNotEmpty() && routine.isEnabled) AccentTeal else MonoPureWhite,
                                             modifier = Modifier.size(13.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (selectedAppNames.isEmpty()) {
+                                            text = if (selectedAppEntries.isEmpty()) {
                                                 "No apps selected"
                                             } else {
-                                                "${selectedAppNames.size} blocked"
+                                                "${selectedAppEntries.size} blocked"
                                             },
-                                            color = if (selectedAppNames.isEmpty()) MonoMuted else MonoPureWhite,
+                                            color = if (selectedAppEntries.isEmpty()) MonoMuted else MonoPureWhite,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFamily = EditorialSans
@@ -482,29 +483,40 @@ fun RoutinesTab(
                                     )
                                 }
 
-                                if (selectedAppNames.isNotEmpty()) {
-                                    val preview = selectedAppNames.take(3)
-                                    val extraCount = (selectedAppNames.size - preview.size).coerceAtLeast(0)
+                                if (selectedAppEntries.isNotEmpty()) {
+                                    val preview = selectedAppEntries.take(3)
+                                    val extraCount = (selectedAppEntries.size - preview.size).coerceAtLeast(0)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        preview.forEach { appName ->
+                                        preview.forEach { (pkg, appName) ->
                                             Surface(
                                                 color = MonoVoid,
-                                                shape = RoundedCornerShape(7.dp),
+                                                shape = RoundedCornerShape(8.dp),
                                                 border = BorderStroke(0.6.dp, MonoBorderHairline)
                                             ) {
-                                                Text(
-                                                    text = appName,
-                                                    color = MonoSilver,
-                                                    fontSize = 11.sp,
-                                                    fontFamily = EditorialSans,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                                ) {
+                                                    AppPackageIcon(
+                                                        packageName = pkg,
+                                                        appName = appName,
+                                                        size = 16.dp,
+                                                        cornerRadius = 5.dp
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = appName,
+                                                        color = MonoSilver,
+                                                        fontSize = 11.sp,
+                                                        fontFamily = EditorialSans,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                         if (extraCount > 0) {
@@ -1107,43 +1119,56 @@ private fun RoutineEditorModal(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = app.appName,
-                                                        color = MonoPureWhite,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontFamily = EditorialSans,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f, fill = false)
-                                                    )
-                                                    Surface(
-                                                        color = MonoVoid,
-                                                        shape = RoundedCornerShape(5.dp),
-                                                        border = BorderStroke(0.5.dp, MonoBorderHairline)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                AppPackageIcon(
+                                                    packageName = app.packageName,
+                                                    appName = app.appName,
+                                                    size = 34.dp,
+                                                    cornerRadius = 10.dp,
+                                                    showStatusDot = isChecked
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                     ) {
                                                         Text(
-                                                            text = app.category.displayName.uppercase(),
-                                                            color = MonoMuted,
-                                                            fontSize = 8.sp,
-                                                            fontFamily = PrecisionMono,
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            text = app.appName,
+                                                            color = MonoPureWhite,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontFamily = EditorialSans,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
                                                         )
+                                                        Surface(
+                                                            color = MonoVoid,
+                                                            shape = RoundedCornerShape(5.dp),
+                                                            border = BorderStroke(0.5.dp, MonoBorderHairline)
+                                                        ) {
+                                                            Text(
+                                                                text = app.category.displayName.uppercase(),
+                                                                color = MonoMuted,
+                                                                fontSize = 8.sp,
+                                                                fontFamily = PrecisionMono,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
                                                     }
+                                                    Text(
+                                                        text = app.packageName,
+                                                        color = MonoDim,
+                                                        fontSize = 10.sp,
+                                                        fontFamily = PrecisionMono,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
-                                                Text(
-                                                    text = app.packageName,
-                                                    color = MonoDim,
-                                                    fontSize = 10.sp,
-                                                    fontFamily = PrecisionMono,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
                                             }
 
                                             Checkbox(

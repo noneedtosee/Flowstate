@@ -300,6 +300,7 @@ class ExampleRobolectricTest {
             lockdownController.pause().stop().destroy()
             mainController.pause().stop().destroy()
             org.robolectric.shadows.ShadowChoreographer.setPostFrameCallbackDelay(0)
+            OpalRepository.resetForTests()
         }
     }
 
@@ -1756,6 +1757,226 @@ class ExampleRobolectricTest {
         assertFalse(routineMap.containsKey("id"))
         assertFalse(routineMap.containsKey("isEnabled"))
         assertEquals(true, routineMap["enabled"])
+    }
+
+    @Test
+    fun testHeroReplacementIntentionSoundscapeAndBreath() {
+        // 1. Verify Opal 3-tab primary navigation structure and route mappings
+        val primaryTabs = com.example.ui.components.OpalPrimaryTab.values().map { it.name }
+        assertEquals(listOf("HOME", "BLOCKS", "PROFILE"), primaryTabs)
+        assertEquals(
+            com.example.ui.components.OpalPrimaryTab.HOME,
+            com.example.ui.components.OpalPrimaryTab.fromDestination(ApexNavDestination.DASHBOARD)
+        )
+        assertEquals(
+            com.example.ui.components.OpalPrimaryTab.BLOCKS,
+            com.example.ui.components.OpalPrimaryTab.fromDestination(ApexNavDestination.SHIELD)
+        )
+        assertEquals(
+            com.example.ui.components.OpalPrimaryTab.BLOCKS,
+            com.example.ui.components.OpalPrimaryTab.fromDestination(ApexNavDestination.ROUTINES)
+        )
+        assertEquals(
+            com.example.ui.components.OpalPrimaryTab.BLOCKS,
+            com.example.ui.components.OpalPrimaryTab.fromDestination(ApexNavDestination.FOCUS_TIMER)
+        )
+        assertEquals(
+            com.example.ui.components.OpalPrimaryTab.PROFILE,
+            com.example.ui.components.OpalPrimaryTab.fromDestination(ApexNavDestination.STATS)
+        )
+
+        // 2. Verify Daily Intention & Reflection persistence across repository reload + rollover
+        OpalRepository.resetForTests()
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("apex_intentions_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        context.getSharedPreferences("apex_soundscape_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val repo = OpalRepository.getInstance(context)
+        val now = System.currentTimeMillis()
+        repo.saveTodayIntention(
+            intentionText = "Ship Flowstate Intentions & Soundscapes",
+            mood = com.example.model.IntentionMood.LOCKED_IN,
+            reflectionText = "Stayed off social feeds all morning",
+            nowMillis = now
+        )
+        assertEquals("Ship Flowstate Intentions & Soundscapes", repo.todayIntention.value.intentionText)
+        assertEquals(com.example.model.IntentionMood.LOCKED_IN, repo.todayIntention.value.mood)
+        assertTrue(repo.todayIntention.value.hasIntention)
+        assertTrue(repo.todayIntention.value.hasReflection)
+
+        // 3. Verify Soundscape preferences persistence
+        repo.updateSoundscapePreferences(
+            com.example.model.AmbientSoundscapeState(
+                selectedTrack = com.example.model.SoundscapeTrack.OBSIDIAN_DRONE,
+                isPlaying = true,
+                volume = 0.72f,
+                syncWithFocusSession = false
+            )
+        )
+
+        OpalRepository.resetForTests()
+        val reloaded = OpalRepository.getInstance(context)
+        assertEquals("Ship Flowstate Intentions & Soundscapes", reloaded.todayIntention.value.intentionText)
+        assertEquals(com.example.model.IntentionMood.LOCKED_IN, reloaded.todayIntention.value.mood)
+        assertEquals(
+            com.example.model.SoundscapeTrack.OBSIDIAN_DRONE,
+            reloaded.soundscapePreferences.value.selectedTrack
+        )
+        assertEquals(0.72f, reloaded.soundscapePreferences.value.volume, 0.01f)
+        assertFalse(reloaded.soundscapePreferences.value.syncWithFocusSession)
+
+        // 4. Verify Guided Breath cadences
+        assertEquals(16, com.example.model.BreathPattern.BOX_4_4_4_4.cycleTotalSeconds)
+        assertEquals(19, com.example.model.BreathPattern.CALM_4_7_8.cycleTotalSeconds)
+
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testSharedSoundscapeRuntimeAndFocusSessionSync() {
+        OpalRepository.resetForTests()
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("apex_soundscape_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val repo = OpalRepository.getInstance(context)
+        assertFalse(repo.soundscapeState.value.isPlaying)
+        assertTrue(repo.soundscapeState.value.syncWithFocusSession)
+
+        // Cycling soundscape track advances smoothly across all tracks
+        val initialTrack = repo.soundscapeState.value.selectedTrack
+        repo.cycleSoundscapeTrack()
+        val secondTrack = repo.soundscapeState.value.selectedTrack
+        assertTrue(initialTrack != secondTrack)
+
+        // Starting Focus Session auto-starts synced soundscape, pausing pauses it, resuming restarts it, stopping stops it
+        repo.startFocusSession(
+            durationMinutes = 32,
+            mode = SessionMode.DEEP_WORK,
+            isDeepFocus = false,
+            isLockdownMode = true
+        )
+        assertEquals(32, repo.focusSession.value.durationMinutes)
+        assertTrue(repo.soundscapeState.value.isPlaying)
+
+        repo.pauseFocusSession()
+        assertFalse(repo.soundscapeState.value.isPlaying)
+
+        repo.resumeFocusSession()
+        assertTrue(repo.soundscapeState.value.isPlaying)
+
+        // Toggling directly during active session (e.g. from Lockdown Mode pill) updates shared state cleanly
+        repo.toggleSoundscapePlayback()
+        assertFalse(repo.soundscapeState.value.isPlaying)
+        repo.toggleSoundscapePlayback()
+        assertTrue(repo.soundscapeState.value.isPlaying)
+
+        repo.stopFocusSession()
+        assertFalse(repo.soundscapeState.value.isPlaying)
+
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testBreakStatePersistenceAcrossReloadAndRelockNow() {
+        OpalRepository.resetForTests()
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("apex_break_state_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val repo = OpalRepository.getInstance(context)
+        val pkg = "com.example.persistedbreakapp"
+        assertTrue(
+            repo.grantTemporaryUnlockDuration(
+                packageName = pkg,
+                durationMillis = 180_000L,
+                reason = "Work / Study",
+                loggedMinutes = 3,
+                fromInAppSimulation = false
+            )
+        )
+        assertTrue(repo.snoozedApps.value.containsKey(pkg))
+        assertEquals(180_000L, repo.snoozedDurations.value[pkg])
+        assertEquals(1, repo.appDailyUnlockCounts.value[pkg])
+
+        // Simulate process restart: active snooze, duration, and daily count reload intact
+        OpalRepository.resetForTests()
+        val reloaded = OpalRepository.getInstance(context)
+        assertTrue(reloaded.isAppSnoozed(pkg))
+        assertEquals(180_000L, reloaded.snoozedDurations.value[pkg])
+        assertEquals(1, reloaded.appDailyUnlockCounts.value[pkg])
+
+        // 1-tap Re-Lock cancels active break and arms persisted post-break cooldown
+        reloaded.relockAppNow(pkg)
+        assertFalse(reloaded.isAppSnoozed(pkg))
+        assertFalse(reloaded.snoozedDurations.value.containsKey(pkg))
+        assertTrue(reloaded.getCooldownRemainingMillis(pkg) > 60_000L)
+
+        OpalRepository.resetForTests()
+        val afterRelockReload = OpalRepository.getInstance(context)
+        assertFalse(afterRelockReload.isAppSnoozed(pkg))
+        assertTrue(afterRelockReload.getCooldownRemainingMillis(pkg) > 60_000L)
+
+        context.getSharedPreferences("apex_break_state_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testBreakExpiryReblocksEvenThroughTransientOverlayEvents() {
+        OpalRepository.resetForTests()
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("apex_break_state_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val repo = OpalRepository.getInstance(context)
+        val blockedApp = AppItem(
+            packageName = "com.example.overlaybreakapp",
+            appName = "Overlay Break App",
+            category = AppCategory.SOCIAL,
+            usageMinutesToday = 15,
+            dailyLimitMinutes = 30,
+            isBlocked = true,
+            isDistracting = true
+        )
+
+        val initialDecision = repo.evaluateExternalAppLaunch(blockedApp)
+        assertTrue(initialDecision.shouldBlock)
+        assertEquals(blockedApp.packageName, repo.currentForegroundPackage.value)
+
+        assertTrue(
+            repo.grantTemporaryUnlockDuration(
+                packageName = blockedApp.packageName,
+                durationMillis = 80L,
+                reason = "Urgent Reply",
+                loggedMinutes = 1,
+                fromInAppSimulation = false
+            )
+        )
+
+        // Simulate SystemUI / PermissionController / Android system overlay window events while inside app
+        repo.onForegroundAppChanged("com.android.systemui")
+        repo.onForegroundAppChanged("com.google.android.permissioncontroller")
+        repo.onForegroundAppChanged("android")
+        assertEquals(blockedApp.packageName, repo.currentForegroundPackage.value)
+
+        Thread.sleep(130L)
+        org.robolectric.shadows.ShadowLooper.shadowMainLooper().idleFor(
+            java.time.Duration.ofMillis(250L)
+        )
+
+        assertFalse(repo.isAppSnoozed(blockedApp.packageName))
+        assertTrue(repo.isTimeLimitReblock.value)
+        assertTrue(repo.activeBlockDecision.value?.shouldBlock == true)
+        assertTrue(repo.activeBlockDecision.value?.reason?.contains("Unlock time expired") == true)
+        assertEquals(blockedApp.packageName, repo.simulatedForegroundApp.value?.packageName)
+
+        repo.dismissSimulation()
+        context.getSharedPreferences("apex_break_state_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        OpalRepository.resetForTests()
     }
 }
 

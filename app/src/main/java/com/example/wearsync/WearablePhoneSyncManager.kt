@@ -38,6 +38,14 @@ object WearablePhoneSyncManager {
     @Volatile
     private var pendingCloudSyncJob: Job? = null
 
+    @androidx.annotation.VisibleForTesting
+    internal fun cancelPendingForTests() {
+        pendingSyncJob?.cancel()
+        pendingSyncJob = null
+        pendingCloudSyncJob?.cancel()
+        pendingCloudSyncJob = null
+    }
+
     fun scheduleSync(context: Context, debounceMs: Long = 150L) {
         val appContext = context.applicationContext
         pendingSyncJob?.cancel()
@@ -46,8 +54,8 @@ object WearablePhoneSyncManager {
                 delay(debounceMs)
             }
             pushFromRepository(appContext)
+            scheduleCloudSyncIfSignedIn(appContext)
         }
-        scheduleCloudSyncIfSignedIn(appContext)
     }
 
     private fun scheduleCloudSyncIfSignedIn(appContext: Context) {
@@ -63,7 +71,7 @@ object WearablePhoneSyncManager {
             delay(5_000L)
             try {
                 val cloudRepo = CloudBackupRepository.createOrNull(appContext) ?: return@launch
-                val repo = OpalRepository.getInstance(appContext)
+                val repo = OpalRepository.peekInstanceForSync() ?: return@launch
                 cloudRepo.backupUserSnapshot(
                     weeklyGoal = repo.weeklyScreenTimeGoal.value,
                     focusProgress = repo.focusProgress.value,
@@ -80,7 +88,7 @@ object WearablePhoneSyncManager {
     fun pushFromRepository(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         try {
             val appContext = context.applicationContext
-            val repo = OpalRepository.getInstance(appContext)
+            val repo = OpalRepository.peekInstanceForSync() ?: return
             FlowstateWidgetStateStore.saveFromRepository(
                 context = appContext,
                 session = repo.focusSession.value,

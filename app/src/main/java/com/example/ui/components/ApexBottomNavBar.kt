@@ -27,16 +27,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +49,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,41 +70,67 @@ enum class ApexNavDestination(
     val unselectedIcon: ImageVector,
     val testTag: String
 ) {
-    DASHBOARD("Home", Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_home"),
-    FOCUS_TIMER("Focus", Icons.Filled.Timer, Icons.Outlined.Timer, "nav_focus_timer"),
-    STATS("Stats", Icons.Filled.BarChart, Icons.Outlined.BarChart, "nav_stats"),
-    ROUTINES("Routines", Icons.Filled.DateRange, Icons.Outlined.DateRange, "nav_routines"),
-    SHIELD("Shield", Icons.Filled.Security, Icons.Outlined.Security, "nav_app_shield")
+    DASHBOARD("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    FOCUS_TIMER("Blocks", Icons.Filled.Shield, Icons.Outlined.Shield, "nav_focus_timer"),
+    STATS("Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_stats"),
+    ROUTINES("Blocks", Icons.Filled.Shield, Icons.Outlined.Shield, "nav_routines"),
+    SHIELD("Blocks", Icons.Filled.Shield, Icons.Outlined.Shield, "nav_app_shield")
+}
+
+enum class OpalPrimaryTab(
+    val title: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String,
+    val defaultDestination: ApexNavDestination
+) {
+    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home", ApexNavDestination.DASHBOARD),
+    BLOCKS("Blocks", Icons.Filled.Shield, Icons.Outlined.Shield, "nav_blocks", ApexNavDestination.SHIELD),
+    PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.Person, "nav_profile", ApexNavDestination.STATS);
+
+    companion object {
+        fun fromDestination(destination: ApexNavDestination): OpalPrimaryTab = when (destination) {
+            ApexNavDestination.DASHBOARD -> HOME
+            ApexNavDestination.SHIELD,
+            ApexNavDestination.ROUTINES,
+            ApexNavDestination.FOCUS_TIMER -> BLOCKS
+            ApexNavDestination.STATS -> PROFILE
+        }
+    }
 }
 
 @Composable
 fun ApexBottomNavBar(
     currentDestination: ApexNavDestination,
     onNavigate: (ApexNavDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lastBlocksDestination: ApexNavDestination = ApexNavDestination.SHIELD
 ) {
+    val haptics = LocalHapticFeedback.current
+    val activePrimary = OpalPrimaryTab.fromDestination(currentDestination)
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp)
             .testTag("apex_bottom_nav_bar")
     ) {
         Surface(
             color = OpalDockGlass,
-            shape = RoundedCornerShape(30.dp),
-            border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
-            shadowElevation = 14.dp,
+            shape = RoundedCornerShape(32.dp),
+            border = BorderStroke(0.85.dp, OpalSpecularBorderBrush),
+            shadowElevation = 16.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 540.dp)
+                .widthIn(max = 460.dp)
         ) {
             Box(
                 modifier = Modifier.background(
                     Brush.verticalGradient(
                         listOf(
-                            MonoPureWhite.copy(alpha = 0.05f),
+                            MonoPureWhite.copy(alpha = 0.055f),
                             Color.Transparent
                         )
                     )
@@ -115,22 +139,22 @@ fun ApexBottomNavBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ApexNavDestination.values().forEach { destination ->
-                        val isSelected = destination == currentDestination
+                    OpalPrimaryTab.values().forEach { tab ->
+                        val isSelected = tab == activePrimary
                         val interactionSource = remember { MutableInteractionSource() }
                         val isPressed by interactionSource.collectIsPressedAsState()
 
                         val dotWidthState = animateDpAsState(
-                            targetValue = if (isSelected) 16.dp else 0.dp,
+                            targetValue = if (isSelected) 18.dp else 0.dp,
                             animationSpec = spring(
                                 dampingRatio = 0.72f,
                                 stiffness = Spring.StiffnessMediumLow
                             ),
-                            label = "nav_dot_width_${destination.name}"
+                            label = "nav_dot_width_${tab.name}"
                         )
                         val iconScaleState = animateFloatAsState(
                             targetValue = when {
@@ -142,31 +166,41 @@ fun ApexBottomNavBar(
                                 dampingRatio = 0.62f,
                                 stiffness = Spring.StiffnessMedium
                             ),
-                            label = "nav_icon_scale_${destination.name}"
+                            label = "nav_icon_scale_${tab.name}"
                         )
                         val iconTint by animateColorAsState(
                             targetValue = if (isSelected) MonoPureWhite else MonoMuted,
-                            label = "nav_icon_tint_${destination.name}"
+                            label = "nav_icon_tint_${tab.name}"
                         )
 
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(24.dp))
                                 .clickable(
                                     interactionSource = interactionSource,
                                     indication = ripple(color = AccentTeal),
-                                    onClick = { onNavigate(destination) }
+                                    onClick = {
+                                        if (!isSelected) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        val target = if (tab == OpalPrimaryTab.BLOCKS) {
+                                            lastBlocksDestination
+                                        } else {
+                                            tab.defaultDestination
+                                        }
+                                        onNavigate(target)
+                                    }
                                 )
-                                .padding(horizontal = 2.dp, vertical = 4.dp)
-                                .testTag(destination.testTag),
+                                .padding(horizontal = 4.dp, vertical = 5.dp)
+                                .testTag(tab.testTag),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp, 28.dp)
+                                    .size(38.dp, 28.dp)
                                     .drawBehind {
                                         if (isSelected) {
                                             drawCircle(
@@ -187,11 +221,11 @@ fun ApexBottomNavBar(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
-                                    contentDescription = destination.title,
+                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.title,
                                     tint = iconTint,
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(21.dp)
                                         .graphicsLayer {
                                             val s = iconScaleState.value
                                             scaleX = s
@@ -203,7 +237,7 @@ fun ApexBottomNavBar(
                             Spacer(modifier = Modifier.height(1.dp))
 
                             Text(
-                                text = destination.title,
+                                text = tab.title,
                                 color = if (isSelected) MonoPureWhite else MonoMuted,
                                 fontSize = 10.sp,
                                 maxLines = 1,
@@ -234,8 +268,12 @@ fun ApexBottomNavBar(
 fun ApexSideNavRail(
     currentDestination: ApexNavDestination,
     onNavigate: (ApexNavDestination) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lastBlocksDestination: ApexNavDestination = ApexNavDestination.SHIELD
 ) {
+    val haptics = LocalHapticFeedback.current
+    val activePrimary = OpalPrimaryTab.fromDestination(currentDestination)
+
     Surface(
         color = OpalDockGlass,
         border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
@@ -249,12 +287,12 @@ fun ApexSideNavRail(
                 .fillMaxHeight()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(vertical = 16.dp, horizontal = 8.dp),
+                .padding(vertical = 20.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            ApexNavDestination.values().forEach { destination ->
-                val isSelected = destination == currentDestination
+            OpalPrimaryTab.values().forEach { tab ->
+                val isSelected = tab == activePrimary
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -277,21 +315,31 @@ fun ApexSideNavRail(
                                 )
                             }
                         }
-                        .clickable { onNavigate(destination) }
+                        .clickable {
+                            if (!isSelected) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            val target = if (tab == OpalPrimaryTab.BLOCKS) {
+                                lastBlocksDestination
+                            } else {
+                                tab.defaultDestination
+                            }
+                            onNavigate(target)
+                        }
                         .padding(vertical = 10.dp, horizontal = 4.dp)
-                        .testTag(destination.testTag),
+                        .testTag(tab.testTag),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = destination.title,
+                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.title,
                         tint = if (isSelected) MonoPureWhite else MonoSilver.copy(alpha = 0.68f),
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = destination.title,
+                        text = tab.title,
                         color = if (isSelected) MonoPureWhite else MonoMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
