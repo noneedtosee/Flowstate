@@ -60,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
-import com.example.model.SoundscapeTrack
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
@@ -71,7 +70,6 @@ import com.example.ui.components.LiveSessionMiniPill
 import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalBreathingShieldDialog
 import com.example.ui.components.OpalPrimaryTab
-import com.example.ui.components.QuickFocusSessionSheet
 import com.example.ui.components.SettingsAndSyncDialog
 import com.example.ui.components.WatchSyncDialog
 import com.example.ui.components.opalSpringClickable
@@ -152,14 +150,7 @@ fun MainScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
-    var showQuickFocusSheet by remember { mutableStateOf(false) }
     val context = LocalContext.current
-
-    fun cycleSoundscapeTrack() {
-        val tracks = SoundscapeTrack.values()
-        val nextIndex = (tracks.indexOf(soundscapeState.selectedTrack) + 1) % tracks.size
-        viewModel.selectSoundscapeTrack(tracks[nextIndex])
-    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -238,15 +229,19 @@ fun MainScreen(
             Scaffold(
                 bottomBar = {
                     val showMiniPill = focusSession.isRunning &&
+                        currentTab != ApexNavDestination.DASHBOARD &&
                         currentTab != ApexNavDestination.FOCUS_TIMER
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
                         LiveSessionMiniPill(
                             visible = showMiniPill,
                             focusSession = focusSession,
                             isPowerSaveMode = isPowerSaveMode,
+                            gemTier = gemEvolution.tier,
+                            gemGrowthLevel = gemEvolution.growthLevel,
                             onOpenFocusTab = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
                             onTogglePause = {
                                 if (focusSession.isPaused) {
@@ -292,16 +287,22 @@ fun MainScreen(
                             .widthIn(max = 680.dp)
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        // Left Action Slot: Minimal Live Status Beacon or Active Countdown
+                        // Left Action Slot: Live Focus Countdown Pill or Interactive Shield Count Chip
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.align(Alignment.CenterStart)
                         ) {
-                            if (focusSession.isRunning) {
+                            if (focusSession.isRunning && currentTab != ApexNavDestination.DASHBOARD) {
                                 Surface(
-                                    color = MonoSurfaceElevated.copy(alpha = 0.72f),
+                                    color = MonoSurfaceElevated.copy(alpha = 0.80f),
                                     shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(0.9.dp, OpalActiveBorderBrush)
+                                    border = BorderStroke(0.9.dp, OpalActiveBorderBrush),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                            navigateTo(ApexNavDestination.FOCUS_TIMER)
+                                        }
+                                        .testTag("header_active_session_chip")
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -325,27 +326,38 @@ fun MainScreen(
                                     }
                                 }
                             } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                                val blockedCount = apps.count { it.isBlocked }
+                                Surface(
+                                    color = MonoSurfaceElevated.copy(alpha = 0.72f),
+                                    shape = CircleShape,
+                                    border = BorderStroke(0.55.dp, OpalSpecularBorderBrush),
                                     modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Brush.radialGradient(
-                                                listOf(
-                                                    AccentTeal.copy(alpha = 0.24f),
-                                                    OpalViolet.copy(alpha = 0.12f),
-                                                    Color.Transparent
-                                                )
-                                            )
-                                        )
+                                        .minimumInteractiveComponentSize()
+                                        .opalSpringClickable(shape = CircleShape) {
+                                            navigateTo(ApexNavDestination.SHIELD)
+                                        }
+                                        .testTag("header_shield_status_chip")
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(AccentTeal)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (blockedCount > 0) AccentTeal else OpalViolet)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "$blockedCount",
+                                            color = MonoPureWhite,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = PrecisionMono,
+                                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -371,10 +383,10 @@ fun MainScreen(
                                 .testTag("open_settings_sheet_button")
                         ) {
                             Surface(
-                                color = MonoSurfaceElevated.copy(alpha = 0.55f),
+                                color = MonoSurfaceElevated.copy(alpha = 0.60f),
                                 shape = CircleShape,
                                 border = BorderStroke(
-                                    width = 0.75.dp,
+                                    width = 0.65.dp,
                                     brush = if (!permissionsStatus.isFullyConfigured || watchBridgeState.isRunning) {
                                         OpalActiveBorderBrush
                                     } else {
@@ -447,20 +459,17 @@ fun MainScreen(
                                         focusProgress = focusProgress,
                                         apps = apps,
                                         todayIntention = todayIntention,
-                                        breathState = breathState,
-                                        soundscapeState = soundscapeState,
                                         onSaveTodayIntention = { intention, mood, reflection ->
                                             viewModel.saveTodayIntention(intention, mood, reflection)
                                         },
-                                        onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
-                                        onToggleBreathReset = { viewModel.toggleBreathReset() },
-                                        onCycleSoundscapeTrack = { cycleSoundscapeTrack() },
-                                        onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
-                                        onOpenFocusTab = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
                                         onOpenAppShield = { navigateTo(ApexNavDestination.SHIELD) },
                                         focusHistory = focusHistory,
-                                        onOpenQuickStartSheet = { showQuickFocusSheet = true },
+                                        snoozedApps = snoozedApps,
+                                        onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
+                                        onSetAppDailyLimit = { pkg, mins -> viewModel.setAppDailyLimit(pkg, mins) },
+                                        onRelockAppNow = { viewModel.relockAppNow(it) },
                                         onOpenProfileTab = { navigateTo(ApexNavDestination.STATS) },
+                                        dailyBudgetMinutes = (weeklyScreenTimeGoal.safeBudgetMinutes / 7).coerceAtLeast(30),
                                         isPowerSaveMode = isPowerSaveMode
                                     )
                                 }
@@ -565,29 +574,6 @@ fun MainScreen(
         }
     }
 
-    // Quick Start Focus Session Modal from Home
-    if (showQuickFocusSheet) {
-        QuickFocusSessionSheet(
-            breathState = breathState,
-            soundscapeState = soundscapeState,
-            onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
-            onToggleBreathReset = { viewModel.toggleBreathReset() },
-            onCycleSoundscapeTrack = { cycleSoundscapeTrack() },
-            onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
-            onStartSession = { durationMinutes, mode, strictLock ->
-                viewModel.startFocusSession(
-                    durationMinutes = durationMinutes,
-                    mode = mode,
-                    isDeepFocus = strictLock,
-                    isLockdownMode = false
-                )
-            },
-            onOpenFullTimer = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
-            onDismiss = { showQuickFocusSheet = false },
-            isPowerSaveMode = isPowerSaveMode
-        )
-    }
-
     // Unified Settings & Sync Sheet
     if (showSettingsDialog) {
         SettingsAndSyncDialog(
@@ -628,6 +614,7 @@ fun MainScreen(
         val pkg = simulatedForegroundApp?.packageName.orEmpty()
         val nowMs = System.currentTimeMillis()
         val cooldownMillis = ((appUnlockCooldowns[pkg] ?: 0L) - nowMs).coerceAtLeast(0L)
+        val blockerGem = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
         OpalBreathingShieldDialog(
             blockedApp = simulatedForegroundApp,
             reason = activeBlockDecision?.reason ?: "Focus curfew in effect",
@@ -637,6 +624,8 @@ fun MainScreen(
             requiredBreathingSeconds = viewModel.getRequiredBreathingSeconds(pkg),
             cooldownRemainingMillis = cooldownMillis,
             totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
+            gemTier = blockerGem.tier,
+            gemGrowthLevel = blockerGem.growthLevel,
             isPowerSaveMode = isPowerSaveMode,
             onStayFocused = {
                 viewModel.recordTemptationResisted(simulatedForegroundApp?.appName)

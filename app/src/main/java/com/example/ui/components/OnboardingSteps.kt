@@ -88,6 +88,7 @@ import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
@@ -189,9 +190,9 @@ internal fun OnboardingWelcomeStep() {
                         Text(
                             text = "Reclaim Your Focus",
                             color = MonoPureWhite,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = EditorialSans
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = BrandDisplay
                         )
                     }
                     OpalFocusGemVisual(
@@ -250,7 +251,7 @@ private fun OnboardingPromiseRow(
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(OpalGlassCardElevated)
-                    .border(0.8.dp, OpalActiveBorderBrush, RoundedCornerShape(12.dp))
+                    .border(0.65.dp, OpalActiveBorderBrush, RoundedCornerShape(12.dp))
             ) {
                 Icon(
                     imageVector = icon,
@@ -327,16 +328,16 @@ internal fun OnboardingPermissionsStep(
                         Text(
                             text = "One-Tap Device Setup",
                             color = MonoPureWhite,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = EditorialSans
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = BrandDisplay
                         )
                     }
                     Surface(
                         color = if (essentialGrantedCount == 4) AccentTealSoft else OpalGlassCardElevated,
                         shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(
-                            0.8.dp,
+                            0.65.dp,
                             if (essentialGrantedCount == 4) AccentTeal else MonoBorderHairline
                         )
                     ) {
@@ -542,7 +543,7 @@ private fun ChecklistPermissionRow(
             .clip(RoundedCornerShape(15.dp))
             .background(OpalGlassCardElevated)
             .border(
-                width = 0.85.dp,
+                width = if (granted) 0.85.dp else 0.65.dp,
                 brush = if (granted) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                 shape = RoundedCornerShape(15.dp)
             )
@@ -707,15 +708,15 @@ internal fun OnboardingAppPickerStep(
                         Text(
                             text = "Pick Distracting Apps",
                             color = MonoPureWhite,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = EditorialSans
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = BrandDisplay
                         )
                     }
                     Surface(
                         color = AccentTealSoft,
                         shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.8.dp, AccentTeal.copy(alpha = 0.5f))
+                        border = BorderStroke(0.65.dp, AccentTeal.copy(alpha = 0.5f))
                     ) {
                         Text(
                             text = "$blockedCount SHIELDED",
@@ -830,7 +831,7 @@ internal fun OnboardingAppPickerStep(
                         .clip(RoundedCornerShape(11.dp))
                         .background(if (isSelected) MonoPureWhite else OpalGlassCardElevated)
                         .border(
-                            0.8.dp,
+                            0.65.dp,
                             if (isSelected) MonoPureWhite else MonoBorderHairline,
                             RoundedCornerShape(11.dp)
                         )
@@ -922,7 +923,7 @@ private fun OnboardingAppPickerRow(
             .clip(RoundedCornerShape(15.dp))
             .background(OpalGlassCard)
             .border(
-                width = 0.85.dp,
+                width = if (app.isBlocked) 0.85.dp else 0.65.dp,
                 brush = if (app.isBlocked) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                 shape = RoundedCornerShape(15.dp)
             )
@@ -1052,9 +1053,9 @@ internal fun OnboardingGoalBackupStep(
                         Text(
                             text = "Set Screen Time Target",
                             color = MonoPureWhite,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFamily = EditorialSans
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = BrandDisplay
                         )
                     }
                 }
@@ -1121,7 +1122,7 @@ internal fun OnboardingGoalBackupStep(
                                 .clip(RoundedCornerShape(13.dp))
                                 .background(if (selected) MonoPureWhite else OpalGlassCardElevated)
                                 .border(
-                                    0.8.dp,
+                                    0.65.dp,
                                     if (selected) MonoPureWhite else MonoBorderHairline,
                                     RoundedCornerShape(13.dp)
                                 )

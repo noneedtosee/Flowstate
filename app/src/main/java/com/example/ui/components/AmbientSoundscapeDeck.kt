@@ -393,7 +393,7 @@ fun CompactSoundscapeBar(
 }
 
 @Composable
-private fun SoundscapeSpectrumBars(
+fun SoundscapeSpectrumBars(
     isPlaying: Boolean,
     volume: Float,
     barCount: Int = 14,

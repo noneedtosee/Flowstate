@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.FocusSession
+import com.example.model.FocusTier
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -65,6 +66,8 @@ fun LiveSessionMiniPill(
     isPowerSaveMode: Boolean,
     onOpenFocusTab: () -> Unit,
     onTogglePause: () -> Unit,
+    gemTier: FocusTier = FocusTier.INITIATE,
+    gemGrowthLevel: Int = 5,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -90,22 +93,22 @@ fun LiveSessionMiniPill(
         ) {
             Surface(
                 color = OpalDockGlass,
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(26.dp),
                 border = BorderStroke(
-                    width = 0.9.dp,
+                    width = 0.75.dp,
                     brush = if (focusSession.isPaused) {
                         Brush.linearGradient(
-                            listOf(AccentAmber.copy(alpha = 0.65f), AccentAmber.copy(alpha = 0.25f))
+                            listOf(AccentAmber.copy(alpha = 0.60f), AccentAmber.copy(alpha = 0.22f))
                         )
                     } else {
                         OpalActiveBorderBrush
                     }
                 ),
-                shadowElevation = 10.dp,
+                shadowElevation = 14.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp)
-                    .opalSpringClickable(shape = RoundedCornerShape(22.dp)) {
+                    .widthIn(max = 520.dp)
+                    .opalSpringClickable(shape = RoundedCornerShape(26.dp)) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenFocusTab()
                     }
@@ -115,7 +118,7 @@ fun LiveSessionMiniPill(
                     modifier = Modifier.background(
                         Brush.verticalGradient(
                             listOf(
-                                MonoPureWhite.copy(alpha = 0.06f),
+                                MonoPureWhite.copy(alpha = 0.055f),
                                 Color.Transparent
                             )
                         )
@@ -135,7 +138,9 @@ fun LiveSessionMiniPill(
                             OpalFocusGemVisual(
                                 isSessionActive = !focusSession.isPaused,
                                 isPowerSaveMode = isPowerSaveMode,
-                                size = 32.dp
+                                size = 32.dp,
+                                tier = gemTier,
+                                growthLevel = gemGrowthLevel
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {

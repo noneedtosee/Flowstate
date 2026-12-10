@@ -11,13 +11,39 @@ enum class FocusIntensity(
     DEEP("1.5x", "Deep", "Full immersion", 1.5f)
 }
 
-enum class FocusTier(val tierName: String, val thresholdPoints: Int) {
-    INITIATE("Mindful Starter", 0),
-    PRACTITIONER("Steady Focus", 150),
-    ARCHITECT("Deep Worker", 350),
-    MASTER("Monochrome Master", 750),
-    APEX("Apex Clarity", 1500)
+enum class FocusTier(
+    val tierName: String,
+    val thresholdPoints: Int,
+    val gemName: String,
+    val gemSubtitle: String
+) {
+    INITIATE("Mindful Starter", 0, "Quartz Pearl", "Starter Mineral"),
+    PRACTITIONER("Steady Focus", 150, "Aqua Chalcedony", "Tide Crystal"),
+    ARCHITECT("Deep Worker", 350, "Deep Sapphire", "Celestial Prism"),
+    MASTER("Monochrome Master", 750, "Amethyst Prism", "Obsidian Aura"),
+    APEX("Apex Clarity", 1500, "Iridescent Opal", "Crown Spectrum");
+
+    fun nextTierOrNull(): FocusTier? = values().getOrNull(ordinal + 1)
+
+    fun tierSpanEndPoints(): Int = nextTierOrNull()?.thresholdPoints ?: (thresholdPoints + 750)
 }
+
+const val GEM_GROWTH_LEVELS_PER_TIER = 5
+
+data class GemEvolutionState(
+    val tier: FocusTier,
+    val growthLevel: Int,
+    val maxGrowthLevel: Int = GEM_GROWTH_LEVELS_PER_TIER,
+    val levelProgress: Float,
+    val tierProgress: Float,
+    val pointsInLevel: Int,
+    val levelSpanPoints: Int,
+    val pointsToNextLevel: Int,
+    val pointsToNextGem: Int,
+    val nextGemTier: FocusTier?,
+    val isAllUnlocked: Boolean,
+    val isMaxedOut: Boolean
+)
 
 data class FocusPointEvent(
     val id: String,
@@ -75,6 +101,53 @@ data class FocusProgressState(
             careerPoints >= FocusTier.PRACTITIONER.thresholdPoints -> FocusTier.PRACTITIONER
             else -> FocusTier.INITIATE
         }
+
+    fun gemEvolution(): GemEvolutionState {
+        val safePoints = careerPoints.coerceAtLeast(0)
+        val tier = currentTier
+        val nextTier = tier.nextTierOrNull()
+        val spanStart = tier.thresholdPoints
+        val spanEnd = tier.tierSpanEndPoints()
+        val totalSpan = (spanEnd - spanStart).coerceAtLeast(GEM_GROWTH_LEVELS_PER_TIER)
+        val levelSpan = (totalSpan / GEM_GROWTH_LEVELS_PER_TIER).coerceAtLeast(1)
+        val rawIntoTier = (safePoints - spanStart).coerceAtLeast(0)
+        val cappedIntoTier = rawIntoTier.coerceAtMost(totalSpan)
+        val rawLevel = (cappedIntoTier / levelSpan) + 1
+        val growthLevel = rawLevel.coerceIn(1, GEM_GROWTH_LEVELS_PER_TIER)
+        val isMaxedOut = nextTier == null && rawIntoTier >= totalSpan
+        val pointsIntoLevel = if (isMaxedOut) {
+            levelSpan
+        } else {
+            cappedIntoTier - ((growthLevel - 1) * levelSpan)
+        }
+        val levelProgress = if (isMaxedOut) {
+            1f
+        } else {
+            (pointsIntoLevel.toFloat() / levelSpan.toFloat()).coerceIn(0f, 1f)
+        }
+        val tierProgress = (cappedIntoTier.toFloat() / totalSpan.toFloat()).coerceIn(0f, 1f)
+        val pointsToNextLevel = if (isMaxedOut) 0 else (levelSpan - pointsIntoLevel).coerceAtLeast(1)
+        val pointsToNextGem = if (nextTier != null) {
+            (nextTier.thresholdPoints - safePoints).coerceAtLeast(1)
+        } else {
+            0
+        }
+
+        return GemEvolutionState(
+            tier = tier,
+            growthLevel = growthLevel,
+            maxGrowthLevel = GEM_GROWTH_LEVELS_PER_TIER,
+            levelProgress = levelProgress,
+            tierProgress = tierProgress,
+            pointsInLevel = pointsIntoLevel,
+            levelSpanPoints = levelSpan,
+            pointsToNextLevel = pointsToNextLevel,
+            pointsToNextGem = pointsToNextGem,
+            nextGemTier = nextTier,
+            isAllUnlocked = tier == FocusTier.APEX,
+            isMaxedOut = isMaxedOut
+        )
+    }
 
     val dailyGoalProgress: Float
         get() = if (dailyGoalPoints <= 0) 1f

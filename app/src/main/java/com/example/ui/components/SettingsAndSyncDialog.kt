@@ -52,6 +52,7 @@ import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoMuted
@@ -106,18 +107,20 @@ fun SettingsAndSyncDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Settings",
-                            color = MonoMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
+                            text = "SETTINGS",
+                            color = AccentTeal,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono,
+                            letterSpacing = 1.1.sp
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "Controls & Sync",
                             color = MonoPureWhite,
-                            fontSize = 20.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
+                            fontFamily = BrandDisplay
                         )
                     }
 
@@ -224,7 +227,7 @@ fun SettingsAndSyncDialog(
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .border(
-                                        width = 0.8.dp,
+                                        width = if (isSelected) 0.85.dp else 0.65.dp,
                                         brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                         shape = RoundedCornerShape(12.dp)
                                     )
@@ -283,7 +286,7 @@ private fun SettingsActionRow(
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(OpalGlassCardElevated)
-                        .border(0.7.dp, OpalSpecularBorderBrush, CircleShape)
+                        .border(0.65.dp, OpalSpecularBorderBrush, CircleShape)
                 ) {
                     Icon(
                         imageVector = icon,
@@ -303,7 +306,7 @@ private fun SettingsActionRow(
                     )
                     Text(
                         text = subtitle,
-                        color = MonoMuted,
+                        color = MonoSilver,
                         fontSize = 11.sp,
                         fontFamily = EditorialSans,
                         lineHeight = 15.sp

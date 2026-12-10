@@ -81,6 +81,7 @@ fun DailyIntentionReflectionCard(
     var intentionDraft by remember(entry.dateKey) { mutableStateOf(entry.intentionText) }
     var reflectionDraft by remember(entry.dateKey) { mutableStateOf(entry.reflectionText) }
     var selectedMood by remember(entry.dateKey) { mutableStateOf(entry.mood) }
+    var isExpanded by remember(entry.dateKey) { mutableStateOf(false) }
     var showReflectionEditor by remember { mutableStateOf(entry.hasReflection) }
     var justSaved by remember { mutableStateOf(false) }
 
@@ -99,18 +100,25 @@ fun DailyIntentionReflectionCard(
         selectedMood != entry.mood
 
     OpalGlassSurface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         highlighted = entry.hasIntention,
         modifier = modifier
             .fillMaxWidth()
             .testTag("daily_intention_reflection_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
+            // Collapsible Summary Header Banner
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        isExpanded = !isExpanded
+                    }
+                    .testTag("daily_anchor_expand_toggle"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -122,280 +130,324 @@ fun DailyIntentionReflectionCard(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(11.dp))
                             .background(if (entry.hasIntention) AccentTealSoft else MonoSurfaceElevated)
                     ) {
                         Icon(
                             imageVector = Icons.Default.EditNote,
-                            contentDescription = "Today's Intention",
+                            contentDescription = "Today's Anchor",
                             tint = if (entry.hasIntention) AccentTeal else MonoSilver,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Today's Anchor",
+                                color = MonoPureWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
+                            )
+                            if (entry.hasIntention) {
+                                Text(
+                                    text = "• ${entry.mood.shortCode}",
+                                    color = AccentTeal,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Today's Intention & Reflection",
-                            color = MonoPureWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
-                        )
-                        Text(
-                            text = if (entry.hasReflection) "Intention & reflection logged"
-                            else if (entry.hasIntention) "Active anchor for today"
-                            else "Anchor your mind before diving in",
-                            color = MonoMuted,
-                            fontSize = 11.sp,
-                            fontFamily = EditorialSans
+                            text = if (entry.hasIntention) {
+                                "\"${entry.intentionText}\""
+                            } else {
+                                "Tap to set today's intention & mental state"
+                            },
+                            color = if (entry.hasIntention) MonoOffWhite else MonoMuted,
+                            fontSize = 12.sp,
+                            fontWeight = if (entry.hasIntention) FontWeight.Medium else FontWeight.Normal,
+                            fontFamily = EditorialSans,
+                            maxLines = if (isExpanded) 2 else 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                val badgeText = when {
-                    entry.hasReflection -> "REFLECTED"
-                    entry.hasIntention -> "SET"
-                    else -> "PENDING"
-                }
-                Surface(
-                    color = if (entry.hasIntention) AccentTealSoft else AccentAmberSoft,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(
-                        0.65.dp,
-                        if (entry.hasIntention) AccentTeal.copy(alpha = 0.45f) else AccentAmber.copy(alpha = 0.45f)
-                    )
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = badgeText,
-                        color = if (entry.hasIntention) AccentTeal else AccentAmber,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = PrecisionMono,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    val badgeText = when {
+                        entry.hasReflection -> "REFLECTED"
+                        entry.hasIntention -> "SET"
+                        else -> "SET GOAL"
+                    }
+                    Surface(
+                        color = if (entry.hasIntention) AccentTealSoft else AccentAmberSoft,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            0.65.dp,
+                            if (entry.hasIntention) AccentTeal.copy(alpha = 0.45f) else AccentAmber.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Text(
+                            text = badgeText,
+                            color = if (entry.hasIntention) AccentTeal else AccentAmber,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse anchor editor" else "Expand anchor editor",
+                        tint = MonoSilver,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Mood Selector Pills (2x2 grid for generous touch targets)
-            val moodRows = remember { IntentionMood.values().toList().chunked(2) }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Mental state",
-                    color = MonoMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = EditorialSans
-                )
-                moodRows.forEach { rowMoods ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowMoods.forEach { mood ->
-                            val isSelected = selectedMood == mood
-                            Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                                    .opalSpringClickable(shape = RoundedCornerShape(11.dp)) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedMood = mood
-                                        justSaved = false
-                                    }
-                                    .background(
-                                        color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
-                                        shape = RoundedCornerShape(11.dp)
-                                    )
-                                    .border(
-                                        width = if (isSelected) 0.95.dp else 0.7.dp,
-                                        brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                        shape = RoundedCornerShape(11.dp)
-                                    )
-                                    .padding(horizontal = 12.dp)
+            // Expandable Mood Selector, Priority Input, Starters, Reflection & Save CTA
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val moodRows = remember { IntentionMood.values().toList().chunked(2) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Mental state",
+                            color = MonoMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
+                        )
+                        moodRows.forEach { rowMoods ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                rowMoods.forEach { mood ->
+                                    val isSelected = selectedMood == mood
+                                    Box(
+                                        contentAlignment = Alignment.CenterStart,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp)
+                                            .opalSpringClickable(shape = RoundedCornerShape(11.dp)) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedMood = mood
+                                                justSaved = false
+                                            }
+                                            .background(
+                                                color = if (isSelected) AccentTealSoft else MonoSurfaceElevated,
+                                                shape = RoundedCornerShape(11.dp)
+                                            )
+                                            .border(
+                                                width = if (isSelected) 0.85.dp else 0.65.dp,
+                                                brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
+                                                shape = RoundedCornerShape(11.dp)
+                                            )
+                                            .padding(horizontal = 12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = mood.displayName,
+                                                color = if (isSelected) AccentTeal else MonoOffWhite,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                fontFamily = EditorialSans
+                                            )
+                                            Text(
+                                                text = mood.shortCode,
+                                                color = if (isSelected) AccentTeal.copy(alpha = 0.85f) else MonoMuted,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = PrecisionMono
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = intentionDraft,
+                        onValueChange = {
+                            intentionDraft = it
+                            justSaved = false
+                        },
+                        label = {
+                            Text(
+                                text = "One priority that makes today a win",
+                                fontFamily = EditorialSans,
+                                fontSize = 11.sp
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AccentTeal,
+                            unfocusedBorderColor = MonoBorderStrong,
+                            focusedTextColor = MonoPureWhite,
+                            unfocusedTextColor = MonoOffWhite,
+                            focusedLabelColor = AccentTeal,
+                            unfocusedLabelColor = MonoMuted,
+                            cursorColor = AccentTeal
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("daily_intention_input")
+                    )
+
+                    if (intentionDraft.isBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            INTENTION_SUGGESTIONS.forEach { starter ->
+                                Surface(
+                                    color = MonoSurfaceElevated,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.65.dp, MonoBorderHairline),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            intentionDraft = starter
+                                            justSaved = false
+                                        }
                                 ) {
                                     Text(
-                                        text = mood.displayName,
-                                        color = if (isSelected) AccentTeal else MonoOffWhite,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontFamily = EditorialSans
-                                    )
-                                    Text(
-                                        text = mood.shortCode,
-                                        color = if (isSelected) AccentTeal.copy(alpha = 0.85f) else MonoMuted,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = PrecisionMono
+                                        text = "+ $starter",
+                                        color = MonoSilver,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = EditorialSans,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
                             }
                         }
                     }
-                }
-            }
 
-            OutlinedTextField(
-                value = intentionDraft,
-                onValueChange = {
-                    intentionDraft = it
-                    justSaved = false
-                },
-                label = {
-                    Text(
-                        text = "One priority that makes today a win",
-                        fontFamily = EditorialSans,
-                        fontSize = 11.sp
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentTeal,
-                    unfocusedBorderColor = MonoBorderStrong,
-                    focusedTextColor = MonoPureWhite,
-                    unfocusedTextColor = MonoOffWhite,
-                    focusedLabelColor = AccentTeal,
-                    unfocusedLabelColor = MonoMuted,
-                    cursorColor = AccentTeal
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("daily_intention_input")
-            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                showReflectionEditor = !showReflectionEditor
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("toggle_reflection_editor"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (showReflectionEditor) "Hide Reflection Note" else "Add / Edit Reflection Note",
+                            color = AccentTeal,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = EditorialSans
+                        )
+                        Icon(
+                            imageVector = if (showReflectionEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "Toggle reflection note",
+                            tint = AccentTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
 
-            // Quick starter pills when intention is blank
-            if (intentionDraft.isBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    INTENTION_SUGGESTIONS.forEach { starter ->
-                        Surface(
-                            color = MonoSurfaceElevated,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.65.dp, MonoBorderHairline),
+                    AnimatedVisibility(
+                        visible = showReflectionEditor,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        OutlinedTextField(
+                            value = reflectionDraft,
+                            onValueChange = {
+                                reflectionDraft = it
+                                justSaved = false
+                            },
+                            label = {
+                                Text(
+                                    text = "How did your focus hold up today?",
+                                    fontFamily = EditorialSans,
+                                    fontSize = 11.sp
+                                )
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AccentTeal,
+                                unfocusedBorderColor = MonoBorderStrong,
+                                focusedTextColor = MonoPureWhite,
+                                unfocusedTextColor = MonoOffWhite,
+                                focusedLabelColor = AccentTeal,
+                                unfocusedLabelColor = MonoMuted,
+                                cursorColor = AccentTeal
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    intentionDraft = starter
-                                    justSaved = false
-                                }
-                        ) {
+                                .testTag("daily_reflection_input")
+                        )
+                    }
+
+                    OpalPrimaryPillButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSaveEntry(intentionDraft, selectedMood, reflectionDraft)
+                            justSaved = true
+                            isExpanded = false
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_intention_button"),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        if (justSaved && !hasUnsavedChanges) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Saved",
+                                tint = MonoPureBlack,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "+ $starter",
-                                color = MonoSilver,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = EditorialSans,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                text = "Saved for Today",
+                                color = MonoPureBlack,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
+                            )
+                        } else {
+                            Text(
+                                text = if (hasUnsavedChanges) "Save Anchor & Collapse" else "Update Today's Anchor",
+                                color = MonoPureBlack,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
                             )
                         }
                     }
-                }
-            }
-
-            // Expandable Reflection Toggle Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
-                        showReflectionEditor = !showReflectionEditor
-                    }
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                    .testTag("toggle_reflection_editor"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (showReflectionEditor) "Hide Reflection Note" else "Add / Edit Reflection Note",
-                    color = AccentTeal,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = EditorialSans
-                )
-                Icon(
-                    imageVector = if (showReflectionEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = "Toggle reflection note",
-                    tint = AccentTeal,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = showReflectionEditor,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                OutlinedTextField(
-                    value = reflectionDraft,
-                    onValueChange = {
-                        reflectionDraft = it
-                        justSaved = false
-                    },
-                    label = {
-                        Text(
-                            text = "How did your focus hold up today?",
-                            fontFamily = EditorialSans,
-                            fontSize = 11.sp
-                        )
-                    },
-                    minLines = 2,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AccentTeal,
-                        unfocusedBorderColor = MonoBorderStrong,
-                        focusedTextColor = MonoPureWhite,
-                        unfocusedTextColor = MonoOffWhite,
-                        focusedLabelColor = AccentTeal,
-                        unfocusedLabelColor = MonoMuted,
-                        cursorColor = AccentTeal
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("daily_reflection_input")
-                )
-            }
-
-            OpalPrimaryPillButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSaveEntry(intentionDraft, selectedMood, reflectionDraft)
-                    justSaved = true
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("save_intention_button"),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (justSaved && !hasUnsavedChanges) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Saved",
-                        tint = MonoPureBlack,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Saved for Today",
-                        color = MonoPureBlack,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
-                } else {
-                    Text(
-                        text = if (hasUnsavedChanges) "Save Intention & Note" else "Update Today's Anchor",
-                        color = MonoPureBlack,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
                 }
             }
         }

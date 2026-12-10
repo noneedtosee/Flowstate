@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -147,9 +150,17 @@ fun GuidedOnboardingDialog(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     repeat(totalSteps) { idx ->
+                                        val dotWidth by animateDpAsState(
+                                            targetValue = if (idx == stepIndex) 24.dp else 8.dp,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMedium
+                                            ),
+                                            label = "onboarding_dot_width_$idx"
+                                        )
                                         Box(
                                             modifier = Modifier
-                                                .width(if (idx == stepIndex) 24.dp else 8.dp)
+                                                .width(dotWidth)
                                                 .height(6.dp)
                                                 .clip(CircleShape)
                                                 .background(
@@ -238,7 +249,7 @@ fun GuidedOnboardingDialog(
                         if (stepIndex > 0) {
                             OutlinedButton(
                                 onClick = { stepIndex -= 1 },
-                                border = BorderStroke(0.9.dp, MonoBorderStrong),
+                                border = BorderStroke(0.65.dp, MonoBorderStrong),
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     containerColor = OpalGlassCardElevated,
                                     contentColor = MonoSilver

@@ -90,6 +90,7 @@ import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.ApexFocusTheme
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoMuted
@@ -161,6 +162,7 @@ class LockdownActivity : ComponentActivity() {
                 } else {
                     LockdownActiveScreen(
                         session = session,
+                        focusProgress = focusProgress,
                         soundscapeState = soundscapeState,
                         isPowerSaveMode = isPowerSaveMode,
                         onToggleSoundscape = { repository.toggleSoundscapePlayback() },
@@ -274,12 +276,14 @@ class LockdownActivity : ComponentActivity() {
 @Composable
 private fun LockdownActiveScreen(
     session: FocusSession,
+    focusProgress: FocusProgressState,
     soundscapeState: AmbientSoundscapeState,
     isPowerSaveMode: Boolean,
     onToggleSoundscape: () -> Unit,
     onCycleSoundscapeTrack: () -> Unit,
     onEmergencyExit: () -> Unit
 ) {
+    val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
     var isHoldingExit by remember { mutableStateOf(false) }
     var holdProgress by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
@@ -404,15 +408,17 @@ private fun LockdownActiveScreen(
                     OpalFocusGemVisual(
                         isSessionActive = true,
                         isPowerSaveMode = isPowerSaveMode,
-                        size = 116.dp,
-                        showPedestal = true
+                        size = 122.dp,
+                        showPedestal = true,
+                        tier = gemEvolution.tier,
+                        growthLevel = gemEvolution.growthLevel
                     )
                 }
 
                 Text(
                     text = session.formattedRemaining,
                     color = MonoPureWhite,
-                    fontSize = 54.sp,
+                    fontSize = 56.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = PrecisionMono,
                     letterSpacing = 2.sp,
@@ -423,7 +429,7 @@ private fun LockdownActiveScreen(
                 Surface(
                     color = OpalGlassCardElevated,
                     shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(0.85.dp, OpalSpecularBorderBrush),
+                    border = BorderStroke(0.65.dp, OpalSpecularBorderBrush),
                     modifier = Modifier.testTag("lockdown_unlock_time_pill")
                 ) {
                     Text(
@@ -531,7 +537,7 @@ private fun LockdownActiveScreen(
                                     .clip(CircleShape)
                                     .background(if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated)
                                     .border(
-                                        width = 0.8.dp,
+                                        width = 0.65.dp,
                                         brush = if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                         shape = CircleShape
                                     )
@@ -564,7 +570,7 @@ private fun LockdownActiveScreen(
                                 )
                                 Text(
                                     text = if (soundscapeState.isPlaying) "Soundscape Playing" else "Tap to play ambient sound",
-                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoMuted,
+                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
                                     fontSize = 11.sp,
                                     fontFamily = EditorialSans
                                 )
@@ -575,7 +581,7 @@ private fun LockdownActiveScreen(
                             color = if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(
-                                0.75.dp,
+                                0.65.dp,
                                 if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush
                             ),
                             modifier = Modifier
@@ -654,7 +660,7 @@ private fun LockdownActiveScreen(
                             .height(54.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(OpalGlassCardElevated)
-                            .border(0.9.dp, borderColor, RoundedCornerShape(18.dp))
+                            .border(if (isHoldingExit) 0.95.dp else 0.65.dp, borderColor, RoundedCornerShape(18.dp))
                             .pointerInput(Unit) {
                                 detectTapGestures(
                                     onPress = {
@@ -764,6 +770,7 @@ private fun LockdownCompletedScreen(
                 }
             }
 
+            val completedGem = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -771,16 +778,18 @@ private fun LockdownCompletedScreen(
                 OpalFocusGemVisual(
                     isSessionActive = true,
                     isPowerSaveMode = isPowerSaveMode,
-                    size = 132.dp,
-                    showPedestal = true
+                    size = 136.dp,
+                    showPedestal = true,
+                    tier = completedGem.tier,
+                    growthLevel = completedGem.growthLevel
                 )
 
                 Text(
                     text = "Session Complete",
                     color = MonoPureWhite,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = EditorialSans
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = BrandDisplay
                 )
 
                 Text(

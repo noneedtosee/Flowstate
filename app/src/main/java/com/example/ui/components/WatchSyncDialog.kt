@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoMuted
@@ -129,14 +130,15 @@ fun WatchSyncDialog(
                             Text(
                                 text = "Watch Wi-Fi Bridge",
                                 color = MonoPureWhite,
-                                fontSize = 18.sp,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = EditorialSans
+                                fontFamily = BrandDisplay
                             )
                             Text(
                                 text = "Sync unpaired Fossil Gen 6 over Wi-Fi",
-                                color = MonoMuted,
-                                fontSize = 12.sp
+                                color = MonoSilver,
+                                fontSize = 12.sp,
+                                fontFamily = EditorialSans
                             )
                         }
                     }
@@ -247,7 +249,7 @@ fun WatchSyncDialog(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     LocalWatchSyncServer.regeneratePin(context)
                                 },
-                                border = BorderStroke(1.dp, MonoBorderStrong),
+                                border = BorderStroke(0.65.dp, MonoBorderStrong),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {

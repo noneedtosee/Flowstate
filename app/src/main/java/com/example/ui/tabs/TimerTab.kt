@@ -77,6 +77,7 @@ import com.example.model.SoundscapeTrack
 import com.example.ui.components.AmbientSoundscapeDeck
 import com.example.ui.components.FocusTabIntentionBanner
 import com.example.ui.components.GuidedBreathCard
+import com.example.ui.components.OpalBorderlessHeroHeader
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.OpalTimerDial
@@ -151,271 +152,248 @@ fun TimerTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Session Status Header
+        // Borderless Session Status Header
         OpalStaggeredReveal(index = 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Deep Focus",
-                        color = MonoMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = EditorialSans
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (focusSession.isRunning) "Session in Progress" else "Configure Focus",
-                        color = MonoPureWhite,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            color = when {
-                                focusSession.isPaused -> AccentAmberSoft
-                                focusSession.isRunning -> AccentTealSoft
-                                else -> MonoSurfaceElevated
-                            }
-                        )
-                        .border(
-                            width = 0.85.dp,
-                            brush = when {
-                                focusSession.isPaused -> Brush.linearGradient(listOf(AccentAmber.copy(alpha = 0.65f), AccentAmber.copy(alpha = 0.4f)))
-                                focusSession.isRunning -> OpalActiveBorderBrush
-                                else -> OpalSpecularBorderBrush
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            OpalBorderlessHeroHeader(
+                eyebrow = "DEEP FOCUS",
+                title = if (focusSession.isRunning) "Session in Progress" else "Focus Chronograph",
+                trailing = {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                color = when {
+                                    focusSession.isPaused -> AccentAmberSoft
+                                    focusSession.isRunning -> AccentTealSoft
+                                    else -> MonoSurfaceElevated
+                                }
+                            )
+                            .border(
+                                width = 0.65.dp,
+                                brush = when {
+                                    focusSession.isPaused -> Brush.linearGradient(
+                                        listOf(AccentAmber.copy(alpha = 0.65f), AccentAmber.copy(alpha = 0.4f))
+                                    )
+                                    focusSession.isRunning -> OpalActiveBorderBrush
+                                    else -> OpalSpecularBorderBrush
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        focusSession.isPaused -> AccentAmber
-                                        focusSession.isRunning -> AccentTeal
-                                        else -> MonoSilver
-                                    }
-                                )
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                focusSession.isPaused -> "Paused"
-                                focusSession.isRunning -> "Active"
-                                else -> "Ready"
-                            },
-                            color = when {
-                                focusSession.isPaused -> AccentAmber
-                                focusSession.isRunning -> AccentTeal
-                                else -> MonoSilver
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            focusSession.isPaused -> AccentAmber
+                                            focusSession.isRunning -> AccentTeal
+                                            else -> MonoSilver
+                                        }
+                                    )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    focusSession.isPaused -> "Paused"
+                                    focusSession.isRunning -> "Active"
+                                    else -> "Ready"
+                                },
+                                color = when {
+                                    focusSession.isPaused -> AccentAmber
+                                    focusSession.isRunning -> AccentTeal
+                                    else -> MonoSilver
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                        }
                     }
                 }
-            }
+            )
         }
 
-        // Central Chronograph Dial + Precision Presets & +/- 1m Steppers
+        // Borderless Floating Chronograph Dial Stage over Cosmic Aurora + Presets & ±1m Steppers
         OpalStaggeredReveal(index = 1) {
-            OpalGlassSurface(
-                shape = RoundedCornerShape(24.dp),
-                elevated = focusSession.isRunning,
-                highlighted = focusSession.isRunning && !focusSession.isPaused,
-                borderColor = if (focusSession.isPaused) AccentAmber else null,
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp, horizontal = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    OpalTimerDial(
-                        session = focusSession,
-                        size = dialSize,
-                        previewMinutes = selectedMinutes,
-                        previewMode = selectedMode,
-                        onMinutesChanged = { selectedMinutes = it },
-                        isPowerSaveMode = isPowerSaveMode
-                    )
+                OpalTimerDial(
+                    session = focusSession,
+                    size = dialSize,
+                    previewMinutes = selectedMinutes,
+                    previewMode = selectedMode,
+                    onMinutesChanged = { selectedMinutes = it },
+                    isPowerSaveMode = isPowerSaveMode
+                )
 
-                    if (!focusSession.isRunning && !focusSession.isPaused) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                if (!focusSession.isRunning && !focusSession.isPaused) {
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val canDecrement = selectedMinutes > 5
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .width(50.dp)
-                                    .height(48.dp)
-                                    .opalSpringClickable(
-                                        enabled = canDecrement,
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedMinutes = (selectedMinutes - 1).coerceAtLeast(5)
-                                    }
-                                    .background(
-                                        color = if (canDecrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .border(
-                                        width = 0.8.dp,
-                                        brush = OpalSpecularBorderBrush,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .testTag("timer_minus_1m_button")
-                            ) {
-                                Text(
-                                    text = "-1m",
-                                    color = if (canDecrement) AccentTeal else MonoMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
-
-                            presetDurations.forEach { minutes ->
-                                val isSelected = selectedMinutes == minutes
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            selectedMinutes = minutes
-                                        }
-                                        .background(
-                                            brush = if (isSelected) {
-                                                Brush.horizontalGradient(listOf(MonoPureWhite, MonoOffWhite))
-                                            } else {
-                                                Brush.horizontalGradient(listOf(MonoSurfaceElevated, MonoSurfaceElevated))
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        .border(
-                                            0.8.dp,
-                                            if (isSelected) MonoPureWhite else MonoBorderHairline,
-                                            RoundedCornerShape(12.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val canDecrement = selectedMinutes > 5
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .width(50.dp)
+                                .height(48.dp)
+                                .opalSpringClickable(
+                                    enabled = canDecrement,
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text(
-                                        text = "${minutes}m",
-                                        color = if (isSelected) MonoPureBlack else MonoSilver,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                                        fontFamily = PrecisionMono
-                                    )
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedMinutes = (selectedMinutes - 1).coerceAtLeast(5)
                                 }
-                            }
+                                .background(
+                                    color = if (canDecrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .border(
+                                    width = 0.65.dp,
+                                    brush = OpalSpecularBorderBrush,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .testTag("timer_minus_1m_button")
+                        ) {
+                            Text(
+                                text = "-1m",
+                                color = if (canDecrement) AccentTeal else MonoMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono
+                            )
+                        }
 
-                            val canIncrement = selectedMinutes < 120
+                        presetDurations.forEach { minutes ->
+                            val isSelected = selectedMinutes == minutes
                             Box(
-                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .width(50.dp)
+                                    .weight(1f)
                                     .height(48.dp)
-                                    .opalSpringClickable(
-                                        enabled = canIncrement,
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
+                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        selectedMinutes = (selectedMinutes + 1).coerceAtMost(120)
+                                        selectedMinutes = minutes
                                     }
                                     .background(
-                                        color = if (canIncrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
+                                        brush = if (isSelected) {
+                                            Brush.horizontalGradient(listOf(MonoPureWhite, MonoOffWhite))
+                                        } else {
+                                            Brush.horizontalGradient(listOf(MonoSurfaceElevated, MonoSurfaceElevated))
+                                        },
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                     .border(
-                                        width = 0.8.dp,
-                                        brush = OpalSpecularBorderBrush,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .testTag("timer_plus_1m_button")
+                                        0.65.dp,
+                                        if (isSelected) MonoPureWhite else MonoBorderHairline,
+                                        RoundedCornerShape(12.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "+1m",
-                                    color = if (canIncrement) AccentTeal else MonoMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "${minutes}m",
+                                    color = if (isSelected) MonoPureBlack else MonoSilver,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
                                     fontFamily = PrecisionMono
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (selectedMinutes !in presetDurations) {
-                                "Custom ${selectedMinutes}m • Drag ring or tap ±1m"
-                            } else {
-                                "Drag ring for 5m snaps • Tap ±1m for exact min"
-                            },
-                            color = if (selectedMinutes !in presetDurations) AccentTeal else MonoMuted,
-                            fontSize = 11.sp,
-                            fontFamily = EditorialSans
-                        )
+                        val canIncrement = selectedMinutes < 120
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .width(50.dp)
+                                .height(48.dp)
+                                .opalSpringClickable(
+                                    enabled = canIncrement,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedMinutes = (selectedMinutes + 1).coerceAtMost(120)
+                                }
+                                .background(
+                                    color = if (canIncrement) MonoSurfaceElevated else MonoSurfaceElevated.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .border(
+                                    width = 0.65.dp,
+                                    brush = OpalSpecularBorderBrush,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .testTag("timer_plus_1m_button")
+                        ) {
+                            Text(
+                                text = "+1m",
+                                color = if (canIncrement) AccentTeal else MonoMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono
+                            )
+                        }
                     }
 
-                    if (focusSession.isRunning) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(12.dp),
-                            elevated = true,
-                            modifier = Modifier.fillMaxWidth()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (selectedMinutes !in presetDurations) {
+                            "Custom ${selectedMinutes}m • Drag ring or tap ±1m"
+                        } else {
+                            "Drag ring for 5m snaps • Tap ±1m for exact min"
+                        },
+                        color = if (selectedMinutes !in presetDurations) AccentTeal else MonoMuted,
+                        fontSize = 11.sp,
+                        fontFamily = EditorialSans
+                    )
+                }
+
+                if (focusSession.isRunning) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        elevated = true,
+                        highlighted = !focusSession.isPaused,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceAround,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceAround,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${focusProgress.currentIntensity.displayName} Depth",
-                                    color = AccentTeal,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = focusSession.mode.title,
-                                    color = MonoSilver,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = if (focusSession.isDeepFocus) "Strict Lock" else "Balanced",
-                                    color = MonoPureWhite,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = EditorialSans
-                                )
-                            }
+                            Text(
+                                text = "${focusProgress.currentIntensity.displayName} Depth",
+                                color = AccentTeal,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                            Text(
+                                text = focusSession.mode.title,
+                                color = MonoSilver,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = EditorialSans
+                            )
+                            Text(
+                                text = if (focusSession.isDeepFocus) "Strict Lock" else "Balanced",
+                                color = MonoPureWhite,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
                         }
                     }
                 }
@@ -454,7 +432,7 @@ fun TimerTab(
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .border(
-                                            width = if (isSelected) 1.dp else 0.7.dp,
+                                            width = if (isSelected) 0.85.dp else 0.65.dp,
                                             brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                             shape = RoundedCornerShape(12.dp)
                                         )
@@ -494,7 +472,7 @@ fun TimerTab(
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .border(
-                                            width = if (isSelected) 1.dp else 0.75.dp,
+                                            width = if (isSelected) 0.85.dp else 0.65.dp,
                                             brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                             shape = RoundedCornerShape(12.dp)
                                         )

@@ -2,9 +2,6 @@ package com.example.ui.tabs
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -19,21 +16,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -80,6 +75,7 @@ import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.FocusProgressState
+import com.example.model.FocusTier
 import com.example.model.FocusTimerHistoryEntry
 import com.example.model.HistoryDateSortOrder
 import com.example.model.SelectedDayStats
@@ -93,29 +89,34 @@ import com.example.model.summarizeUnlockReasonCounts
 import com.example.model.todayDateKey
 import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.FocusTimerHistorySection
+import com.example.ui.components.OpalBorderlessHeroHeader
 import com.example.ui.components.OpalFocusGemVisual
 import com.example.ui.components.OpalGlassSurface
+import com.example.ui.components.OpalSegmentItem
+import com.example.ui.components.OpalSlidingSegmentedBar
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.PerAppScreenTimeBreakdownCard
 import com.example.ui.components.StatsCalendarCard
 import com.example.ui.components.WeeklyFocusBarChartCard
 import com.example.ui.components.WeeklyScreenTimeBarChartCard
 import com.example.ui.components.WeeklyScreenTimeGoalCard
+import com.example.ui.components.gemPaletteFor
 import com.example.ui.components.opalSpringClickable
 import com.example.ui.components.rememberAnimatedIntCount
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
 import com.example.ui.theme.MonoMuted
-import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurfaceElevated
+import com.example.ui.theme.MonoSurfaceHighlight
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalMint
 import com.example.ui.theme.OpalPrismLinearBrush
@@ -241,382 +242,600 @@ fun StatsTab(
             .testTag("stats_tab"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Opal Profile Identity, Gem Crest & Ecosystem Row
+        // Borderless Profile Identity Hero + Milestone Gem Shelf + Bento KPI Grid
+        val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+        val activeGemPalette = remember(gemEvolution.tier) { gemPaletteFor(gemEvolution.tier) }
+        var inspectedGemTier by remember(gemEvolution.tier) { mutableStateOf(gemEvolution.tier) }
+
         OpalStaggeredReveal(index = 0) {
-            OpalGlassSurface(
-                shape = RoundedCornerShape(24.dp),
-                highlighted = streakSummary.currentStreakDays > 0,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("opal_profile_hero_card")
+                    .testTag("opal_profile_hero_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        OpalFocusGemVisual(
+                            isSessionActive = true,
+                            isPowerSaveMode = isPowerSaveMode,
+                            size = 72.dp,
+                            showPedestal = true,
+                            tier = gemEvolution.tier,
+                            growthLevel = gemEvolution.growthLevel,
+                            isUnlocked = true
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${gemEvolution.tier.gemName.uppercase()} • LV ${gemEvolution.growthLevel}/${gemEvolution.maxGrowthLevel}",
+                                color = activeGemPalette.primary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 1.0.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = gemEvolution.tier.tierName,
+                                color = MonoPureWhite,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = BrandDisplay,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${focusProgress.careerPoints} pts • ${focusProgress.focusPercentileLabel}",
+                                color = MonoSilver,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = PrecisionMono,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        color = if (streakSummary.currentStreakDays > 0) AccentTealSoft else MonoSurfaceElevated,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            0.55.dp,
+                            if (streakSummary.currentStreakDays > 0) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
+                        )
+                    ) {
+                        Text(
+                            text = "${streakSummary.currentStreakDays}d streak",
+                            color = if (streakSummary.currentStreakDays > 0) AccentTeal else MonoSilver,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+
+                // Horizontal Milestone Gem Shelf (All 5 Mineral Tiers with 5-level progression)
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    elevated = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_milestone_gem_shelf")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            OpalFocusGemVisual(
-                                isSessionActive = true,
-                                isPowerSaveMode = isPowerSaveMode,
-                                size = 56.dp,
-                                showPedestal = true
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = focusProgress.currentTier.tierName,
-                                    color = MonoPureWhite,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = "${focusProgress.careerPoints} pts • ${focusProgress.focusPercentileLabel}",
-                                    color = AccentTeal,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = if (streakSummary.currentStreakDays > 0) AccentTealSoft else MonoSurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                0.7.dp,
-                                if (streakSummary.currentStreakDays > 0) AccentTeal.copy(alpha = 0.45f) else MonoBorderHairline
-                            )
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${streakSummary.currentStreakDays}d streak",
-                                color = if (streakSummary.currentStreakDays > 0) AccentTeal else MonoSilver,
-                                fontSize = 11.sp,
+                                text = "MILESTONE GEM SHELF",
+                                color = MonoSilver,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 0.9.sp
+                            )
+                            Text(
+                                text = when {
+                                    gemEvolution.isMaxedOut -> "ALL 5 GEMS MASTERED"
+                                    gemEvolution.nextGemTier != null -> "${gemEvolution.pointsToNextGem} PTS TO ${gemEvolution.nextGemTier.gemName.uppercase()}"
+                                    else -> "CROWN GEM UNLOCKED"
+                                },
+                                color = activeGemPalette.primary,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = PrecisionMono,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(
-                                    text = "Saved Today",
-                                    color = MonoMuted,
-                                    fontSize = 10.sp,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = stats.savedTimeFormatted,
-                                    color = OpalMint,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
-                        }
-
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                                Text(
-                                    text = "Resisted",
-                                    color = MonoMuted,
-                                    fontSize = 10.sp,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = "$lifetimeTemptationsResisted total",
-                                    color = MonoPureWhite,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Black,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
-                                    onOpenCloudSync()
-                                }
-                                .testTag("profile_cloud_sync_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudSync,
-                                    contentDescription = "Cloud Backup",
-                                    tint = AccentTeal,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Cloud Sync",
-                                    color = MonoPureWhite,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = EditorialSans
-                                )
-                            }
-                        }
-
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
-                                    onOpenWatchSync()
-                                }
-                                .testTag("profile_watch_sync_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Watch,
-                                    contentDescription = "Watch Sync",
-                                    tint = if (isWatchSyncRunning) OpalMint else MonoSilver,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isWatchSyncRunning) "Watch Live" else "Watch Sync",
-                                    color = MonoPureWhite,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = EditorialSans
-                                )
-                            }
-                        }
-                    }
-
-                    if (!permissionsStatus.isFullyConfigured) {
-                        Surface(
-                            color = AccentAmberSoft,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(0.75.dp, AccentAmber.copy(alpha = 0.5f)),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                    onOpenSetupGuide()
-                                }
-                                .testTag("profile_setup_guide_banner")
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            FocusTier.values().forEach { tier ->
+                                val tierUnlocked = focusProgress.careerPoints >= tier.thresholdPoints
+                                val isCurrentTier = tier == gemEvolution.tier
+                                val isInspected = tier == inspectedGemTier
+                                val tierPalette = gemPaletteFor(tier)
+                                val displayLevel = when {
+                                    isCurrentTier -> gemEvolution.growthLevel
+                                    tierUnlocked -> 5
+                                    else -> 1
+                                }
+
+                                OpalGlassSurface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    elevated = isCurrentTier || isInspected,
+                                    highlighted = isInspected,
+                                    borderColor = when {
+                                        isInspected -> tierPalette.primary
+                                        isCurrentTier -> tierPalette.primary.copy(alpha = 0.55f)
+                                        else -> null
+                                    },
+                                    modifier = Modifier
+                                        .width(98.dp)
+                                        .opalSpringClickable(shape = RoundedCornerShape(16.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            inspectedGemTier = tier
+                                        }
+                                        .testTag("profile_gem_tile_${tier.name.lowercase()}")
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        OpalFocusGemVisual(
+                                            isSessionActive = isCurrentTier,
+                                            isPowerSaveMode = isPowerSaveMode,
+                                            size = 44.dp,
+                                            showPedestal = false,
+                                            tier = tier,
+                                            growthLevel = displayLevel,
+                                            isUnlocked = tierUnlocked,
+                                            showOrbitalHalo = isCurrentTier
+                                        )
+                                        Text(
+                                            text = tier.gemName.substringBefore(" "),
+                                            color = if (tierUnlocked) MonoPureWhite else MonoMuted,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = EditorialSans,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                            for (lvl in 1..5) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = 7.dp, height = 3.5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            when {
+                                                                !tierUnlocked -> MonoSurfaceHighlight
+                                                                lvl <= displayLevel -> tierPalette.primary
+                                                                else -> MonoSurfaceHighlight
+                                                            }
+                                                        )
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = when {
+                                                isCurrentTier -> "LV ${gemEvolution.growthLevel}/5"
+                                                tierUnlocked -> "UNLOCKED"
+                                                else -> "${tier.thresholdPoints} PTS"
+                                            },
+                                            color = when {
+                                                isCurrentTier -> tierPalette.primary
+                                                tierUnlocked -> OpalMint
+                                                else -> MonoMuted
+                                            },
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = PrecisionMono,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Compact Tap-to-Inspect Mineral Detail Strip
+                        val inspectedPalette = gemPaletteFor(inspectedGemTier)
+                        val isInspectedUnlocked = focusProgress.careerPoints >= inspectedGemTier.thresholdPoints
+                        val isInspectedCurrent = inspectedGemTier == gemEvolution.tier
+                        val inspectedProgressRatio = when {
+                            isInspectedCurrent -> gemEvolution.tierProgress
+                            isInspectedUnlocked -> 1f
+                            else -> (focusProgress.careerPoints.toFloat() / inspectedGemTier.thresholdPoints.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.WarningAmber,
-                                    contentDescription = "Setup Guide",
-                                    tint = AccentAmber,
-                                    modifier = Modifier.size(15.dp)
+                                Text(
+                                    text = "${inspectedGemTier.gemName} • ${inspectedGemTier.gemSubtitle}",
+                                    color = MonoPureWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Complete Android permissions to enable full blocking",
-                                    color = AccentAmber,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = EditorialSans
+                                    text = when {
+                                        isInspectedCurrent && gemEvolution.isMaxedOut -> "Mastered (Lv 5/5)"
+                                        isInspectedCurrent -> "${gemEvolution.pointsToNextLevel} pts to Lv ${(gemEvolution.growthLevel + 1).coerceAtMost(5)}"
+                                        isInspectedUnlocked -> "5/5 Complete"
+                                        else -> "${(inspectedGemTier.thresholdPoints - focusProgress.careerPoints).coerceAtLeast(1)} pts to unlock"
+                                    },
+                                    color = if (isInspectedUnlocked) inspectedPalette.primary else MonoSilver,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
                                 )
                             }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MonoSurfaceHighlight)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(inspectedProgressRatio.coerceIn(0.03f, 1f))
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isInspectedUnlocked) {
+                                                Brush.horizontalGradient(
+                                                    listOf(inspectedPalette.primary, inspectedPalette.refraction)
+                                                )
+                                            } else {
+                                                OpalPrismLinearBrush
+                                            }
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3-tile Bento KPI Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        elevated = true,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Saved Today",
+                                color = MonoSilver,
+                                fontSize = 10.sp,
+                                fontFamily = EditorialSans,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stats.savedTimeFormatted,
+                                color = OpalMint,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        elevated = true,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Resisted",
+                                color = MonoSilver,
+                                fontSize = 10.sp,
+                                fontFamily = EditorialSans,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "$lifetimeTemptationsResisted total",
+                                color = MonoPureWhite,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(16.dp),
+                        elevated = true,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)) {
+                            Text(
+                                text = "Shielded",
+                                color = MonoSilver,
+                                fontSize = 10.sp,
+                                fontFamily = EditorialSans,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "$animatedShieldedCount apps",
+                                color = AccentTeal,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Ecosystem Actions Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(15.dp),
+                        elevated = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .opalSpringClickable(shape = RoundedCornerShape(15.dp)) {
+                                onOpenCloudSync()
+                            }
+                            .testTag("profile_cloud_sync_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudSync,
+                                contentDescription = "Cloud Backup",
+                                tint = AccentTeal,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = "Cloud Sync",
+                                color = MonoPureWhite,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                        }
+                    }
+
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(15.dp),
+                        elevated = false,
+                        highlighted = isWatchSyncRunning,
+                        modifier = Modifier
+                            .weight(1f)
+                            .opalSpringClickable(shape = RoundedCornerShape(15.dp)) {
+                                onOpenWatchSync()
+                            }
+                            .testTag("profile_watch_sync_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Watch,
+                                contentDescription = "Watch Sync",
+                                tint = if (isWatchSyncRunning) OpalMint else MonoSilver,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Text(
+                                text = if (isWatchSyncRunning) "Watch Live" else "Watch Sync",
+                                color = MonoPureWhite,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                        }
+                    }
+                }
+
+                if (!permissionsStatus.isFullyConfigured) {
+                    Surface(
+                        color = AccentAmberSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(0.65.dp, AccentAmber.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                onOpenSetupGuide()
+                            }
+                            .testTag("profile_setup_guide_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = "Setup Guide",
+                                tint = AccentAmber,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Complete Android permissions to enable full blocking",
+                                color = AccentAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Compact Header + Date Sort Toggle + Refresh
+        // Borderless Insights Header + Sort & Refresh Controls
         OpalStaggeredReveal(index = 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Insights",
-                        color = MonoMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = EditorialSans
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Screen Time & Timeline",
-                        color = MonoPureWhite,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleSortOrder()
-                            }
-                            .testTag("stats_date_sort_toggle")
+            OpalBorderlessHeroHeader(
+                eyebrow = "INSIGHTS",
+                title = "Screen Time & Timeline",
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(10.dp),
-                            elevated = true
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .opalSpringClickable(shape = RoundedCornerShape(11.dp)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleSortOrder()
+                                }
+                                .testTag("stats_date_sort_toggle")
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                            OpalGlassSurface(
+                                shape = RoundedCornerShape(11.dp),
+                                elevated = true
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SwapVert,
+                                        contentDescription = "Sort date wise",
+                                        tint = MonoPureWhite,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = sortOrder.label,
+                                        color = MonoPureWhite,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = PrecisionMono
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .opalSpringClickable(shape = RoundedCornerShape(11.dp)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRefreshUsage()
+                                }
+                                .testTag("stats_refresh_usage_button")
+                        ) {
+                            OpalGlassSurface(
+                                shape = RoundedCornerShape(11.dp),
+                                elevated = true
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.SwapVert,
-                                    contentDescription = "Sort date wise",
-                                    tint = MonoPureWhite,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = sortOrder.label,
-                                    color = MonoPureWhite,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "Refresh usage stats",
+                                    tint = AccentTeal,
+                                    modifier = Modifier
+                                        .padding(7.dp)
+                                        .size(15.dp)
                                 )
                             }
-                        }
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onRefreshUsage()
-                            }
-                            .testTag("stats_refresh_usage_button")
-                    ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(10.dp),
-                            elevated = true
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Refresh usage stats",
-                                tint = AccentTeal,
-                                modifier = Modifier
-                                    .padding(7.dp)
-                                    .size(15.dp)
-                            )
                         }
                     }
                 }
-            }
+            )
         }
 
         // Top Sub-Tab Switcher with smooth sliding glass indicator: Overview / Apps / Focus / Logs
         OpalStaggeredReveal(index = 1) {
-            OpalGlassSurface(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp)
-                ) {
-                    val filters = StatsSectionFilter.values()
-                    val tabWidth = maxWidth / filters.size
-                    val indicatorOffset by animateDpAsState(
-                        targetValue = tabWidth * selectedFilter.ordinal,
-                        animationSpec = spring(
-                            dampingRatio = 0.78f,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "stats_filter_pill_offset"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .offset(x = indicatorOffset)
-                            .width(tabWidth)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(OpalGlassCardElevated)
-                            .border(
-                                0.85.dp,
-                                com.example.ui.theme.OpalActiveBorderBrush,
-                                RoundedCornerShape(12.dp)
-                            )
-                    )
-
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        filters.forEach { filter ->
-                            val isSelected = selectedFilter == filter
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                        if (selectedFilter != filter) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
-                                        selectedFilter = filter
-                                    }
-                                    .testTag("stats_filter_${filter.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = filter.label,
-                                    color = if (isSelected) MonoPureWhite else MonoMuted,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontFamily = EditorialSans
-                                )
-                            }
-                        }
+            val filters = StatsSectionFilter.values()
+            val filterSegments = filters.map { filter ->
+                OpalSegmentItem(
+                    label = filter.label,
+                    testTag = "stats_filter_${filter.name.lowercase()}",
+                    badgeDotColor = if (filter == StatsSectionFilter.LOGS && selectedDayStats.unlockReasons.isNotEmpty()) {
+                        AccentAmber
+                    } else {
+                        null
+                    },
+                    badgeText = if (filter == StatsSectionFilter.LOGS && selectedDayStats.unlockReasons.isNotEmpty()) {
+                        "${selectedDayStats.unlockReasons.size}"
+                    } else {
+                        null
                     }
-                }
+                )
             }
+            OpalSlidingSegmentedBar(
+                items = filterSegments,
+                selectedIndex = selectedFilter.ordinal,
+                onSelect = { index ->
+                    selectedFilter = filters[index]
+                },
+                itemHeight = 42.dp
+            )
         }
 
         // Active Date Context Strip when user picked a past day on a chart or calendar
@@ -766,9 +985,9 @@ fun StatsTab(
                                         Text(
                                             text = "Screen Time Summary",
                                             color = MonoPureWhite,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = EditorialSans
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = BrandDisplay
                                         )
                                     }
 
@@ -777,7 +996,7 @@ fun StatsTab(
                                         color = MonoSilver,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
-                                        fontFamily = EditorialSans
+                                        fontFamily = PrecisionMono
                                     )
                                 }
 
@@ -916,14 +1135,14 @@ private fun StatGridTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(OpalGlassCardElevated)
-            .border(0.7.dp, OpalSpecularBorderBrush, RoundedCornerShape(12.dp))
-            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .border(0.65.dp, OpalSpecularBorderBrush, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
             text = label,
-            color = MonoMuted,
+            color = MonoSilver,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             fontFamily = EditorialSans

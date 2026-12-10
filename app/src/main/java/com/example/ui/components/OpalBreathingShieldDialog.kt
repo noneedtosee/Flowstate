@@ -87,6 +87,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.AppItem
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.FocusTier
 import com.example.model.PREDEFINED_UNLOCK_REASONS
 import com.example.model.ShieldPolicyRules
 import com.example.ui.theme.AccentAmber
@@ -94,6 +95,7 @@ import com.example.ui.theme.AccentCoral
 import com.example.ui.theme.AccentCoralSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoDim
@@ -130,6 +132,8 @@ fun OpalBreathingShieldDialog(
     requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
     cooldownRemainingMillis: Long = 0L,
     totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
+    gemTier: FocusTier = FocusTier.INITIATE,
+    gemGrowthLevel: Int = 5,
     isPowerSaveMode: Boolean = false,
     onStayFocused: () -> Unit,
     onTakeBreak: (Int, String) -> Unit,
@@ -151,6 +155,8 @@ fun OpalBreathingShieldDialog(
             requiredBreathingSeconds = requiredBreathingSeconds,
             cooldownRemainingMillis = cooldownRemainingMillis,
             totalDailyPasses = totalDailyPasses,
+            gemTier = gemTier,
+            gemGrowthLevel = gemGrowthLevel,
             isPowerSaveMode = isPowerSaveMode,
             onStayFocused = onStayFocused,
             onUnlockForMinutes = onTakeBreak,
@@ -170,6 +176,8 @@ fun FullScreenAppBlockerContent(
     requiredBreathingSeconds: Int = ShieldPolicyRules.BASE_BREATHING_SECONDS,
     cooldownRemainingMillis: Long = 0L,
     totalDailyPasses: Int = DEFAULT_DAILY_BREAK_PASSES,
+    gemTier: FocusTier = FocusTier.INITIATE,
+    gemGrowthLevel: Int = 5,
     isPowerSaveMode: Boolean = false,
     onStayFocused: () -> Unit,
     onUnlockForMinutes: (Int, String) -> Unit,
@@ -332,18 +340,31 @@ fun FullScreenAppBlockerContent(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // Floating Cosmic 3D Focus Gem + Breathing Halo
+                // Opal Pearl Pause-Gate Orb around the user's evolving Gem
                 CosmicShieldGemStage(
                     secondsRemaining = breathingSecondsLeft,
                     totalSeconds = safeRequiredSeconds,
                     isStrictLock = isStrictLock,
                     hasRemainingPass = hasRemainingPass,
+                    gemTier = gemTier,
+                    gemGrowthLevel = gemGrowthLevel,
                     isPowerSaveMode = isPowerSaveMode
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Blocked App Badge + Calm Prompt
+                Text(
+                    text = if (isStrictLock || !hasRemainingPass) "FOCUS LOCK ACTIVE" else "TAKE A DEEP BREATH",
+                    color = AccentTeal,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono,
+                    letterSpacing = 1.3.sp
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Blocked App Badge + Opal Pause Headline
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -351,7 +372,7 @@ fun FullScreenAppBlockerContent(
                     AppPackageIcon(
                         packageName = blockedApp?.packageName,
                         appName = appDisplayName,
-                        size = 42.dp,
+                        size = 40.dp,
                         cornerRadius = 12.dp,
                         badgeColor = if (isStrictLock || !hasRemainingPass) AccentCoral else AccentTeal,
                         showStatusDot = true
@@ -359,43 +380,38 @@ fun FullScreenAppBlockerContent(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "$appDisplayName is shielded",
+                            text = "$appDisplayName is paused",
                             color = MonoPureWhite,
-                            fontSize = 21.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
+                            fontFamily = BrandDisplay
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = reason,
                             color = MonoSilver,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontFamily = EditorialSans
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Poetic Opal Reflection Quote
-                OpalGlassSurface(
-                    shape = RoundedCornerShape(18.dp),
-                    elevated = false,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "\"$poeticPrompt\"",
-                        color = MonoSilver,
-                        fontSize = 14.sp,
-                        fontStyle = FontStyle.Italic,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = EditorialSans,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 20.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
-                    )
-                }
+                // Borderless Poetic Reflection Quote floating directly over the aurora stage
+                Text(
+                    text = "\"$poeticPrompt\"",
+                    color = MonoSilver.copy(alpha = 0.92f),
+                    fontSize = 14.sp,
+                    fontStyle = FontStyle.Italic,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = EditorialSans,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 21.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
@@ -457,7 +473,7 @@ fun FullScreenAppBlockerContent(
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // Primary Opal Ivory CTA: Leave App / Stay Focused
+                // Pure Full-Pill Opal Ivory CTA: Close App
                 OpalPrimaryPillButton(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -467,17 +483,17 @@ fun FullScreenAppBlockerContent(
                         .fillMaxWidth()
                         .heightIn(min = 54.dp)
                         .testTag("shield_stay_focused_button"),
-                    shape = RoundedCornerShape(26.dp)
+                    shape = CircleShape
                 ) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Leave App",
+                        contentDescription = "Close App",
                         tint = MonoPureBlack,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Leave $appDisplayName",
+                        text = "Close $appDisplayName",
                         color = MonoPureBlack,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
@@ -487,7 +503,7 @@ fun FullScreenAppBlockerContent(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Subtle Frosted Snooze Pill (expands break controls cleanly)
+                // Subtle Frosted Take a Break Pill (expands break drawer cleanly)
                 OpalSecondaryPillButton(
                     onClick = {
                         if (canInputOptions) {
@@ -497,7 +513,7 @@ fun FullScreenAppBlockerContent(
                     },
                     enabled = canInputOptions,
                     highlighted = showSnoozeOptions,
-                    shape = RoundedCornerShape(24.dp),
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shield_expand_snooze_button")
@@ -507,8 +523,8 @@ fun FullScreenAppBlockerContent(
                             isStrictLock -> "Locked by Strict Mode"
                             !hasRemainingPass -> "0 / $totalDailyPasses Daily Passes Left"
                             isCooldownActive -> "Cooldown (${ShieldPolicyRules.formatRemainingClock(liveCooldownMillis)})"
-                            showSnoozeOptions -> "Hide Snooze Options"
-                            else -> "Snooze"
+                            showSnoozeOptions -> "Hide Break Options"
+                            else -> "Take a Break"
                         },
                         color = if (canInputOptions) MonoSilver else MonoMuted,
                         fontSize = 13.sp,
@@ -519,7 +535,7 @@ fun FullScreenAppBlockerContent(
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             imageVector = if (showSnoozeOptions) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = "Toggle Snooze Options",
+                            contentDescription = "Toggle Break Options",
                             tint = MonoSilver,
                             modifier = Modifier.size(16.dp)
                         )
@@ -559,9 +575,9 @@ fun FullScreenAppBlockerContent(
                                     Text(
                                         text = "Break limit",
                                         color = MonoPureWhite,
-                                        fontSize = 13.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        fontFamily = EditorialSans
+                                        fontFamily = BrandDisplay
                                     )
 
                                     Row(
@@ -581,7 +597,7 @@ fun FullScreenAppBlockerContent(
                                                     selectedUnlockMinutes = (selectedUnlockMinutes - 1).coerceAtLeast(1)
                                                 }
                                                 .background(MonoPureBlack.copy(alpha = 0.72f), RoundedCornerShape(9.dp))
-                                                .border(0.75.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
+                                                .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
                                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                                 .testTag("blocker_duration_minus_button")
                                         ) {
@@ -597,7 +613,7 @@ fun FullScreenAppBlockerContent(
                                         Surface(
                                             color = AccentTealSoft,
                                             shape = RoundedCornerShape(9.dp),
-                                            border = BorderStroke(0.75.dp, AccentTeal.copy(alpha = 0.55f))
+                                            border = BorderStroke(0.65.dp, AccentTeal.copy(alpha = 0.50f))
                                         ) {
                                             Text(
                                                 text = "$selectedUnlockMinutes MIN",
@@ -625,7 +641,7 @@ fun FullScreenAppBlockerContent(
                                                     selectedUnlockMinutes = (selectedUnlockMinutes + 1).coerceAtMost(60)
                                                 }
                                                 .background(MonoPureBlack.copy(alpha = 0.72f), RoundedCornerShape(9.dp))
-                                                .border(0.75.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
+                                                .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
                                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                                 .testTag("blocker_duration_plus_button")
                                         ) {
@@ -666,7 +682,7 @@ fun FullScreenAppBlockerContent(
                                                     shape = RoundedCornerShape(11.dp)
                                                 )
                                                 .border(
-                                                    width = if (isSelected) 0.9.dp else 0.7.dp,
+                                                    width = if (isSelected) 0.85.dp else 0.65.dp,
                                                     brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                                     shape = RoundedCornerShape(11.dp)
                                                 )
@@ -719,7 +735,7 @@ fun FullScreenAppBlockerContent(
                                                     shape = RoundedCornerShape(11.dp)
                                                 )
                                                 .border(
-                                                    width = if (isSelected) 0.95.dp else 0.7.dp,
+                                                    width = if (isSelected) 0.85.dp else 0.65.dp,
                                                     brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                                     shape = RoundedCornerShape(11.dp)
                                                 )
@@ -847,7 +863,7 @@ fun FullScreenAppBlockerContent(
                                 contentColor = if (canUnlockTemporarily) MonoPureWhite else MonoMuted
                             ),
                             border = BorderStroke(
-                                0.95.dp,
+                                if (canUnlockTemporarily) 0.85.dp else 0.65.dp,
                                 if (canUnlockTemporarily) OpalActiveBorderBrush else Brush.linearGradient(listOf(MonoBorderHairline, MonoBorderHairline))
                             ),
                             shape = RoundedCornerShape(22.dp),
@@ -882,8 +898,11 @@ private fun CosmicShieldGemStage(
     totalSeconds: Int,
     isStrictLock: Boolean,
     hasRemainingPass: Boolean,
+    gemTier: FocusTier = FocusTier.INITIATE,
+    gemGrowthLevel: Int = 5,
     isPowerSaveMode: Boolean = false
 ) {
+    val gemPalette = remember(gemTier) { gemPaletteFor(gemTier) }
     val breathState: androidx.compose.runtime.State<Float>?
     val orbitalSpinState: androidx.compose.runtime.State<Float>?
     if (!isPowerSaveMode) {
@@ -892,7 +911,7 @@ private fun CosmicShieldGemStage(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(3400, easing = EaseInOutSine),
+                animation = tween(3600, easing = EaseInOutSine),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "breath_phase"
@@ -901,7 +920,7 @@ private fun CosmicShieldGemStage(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(14000, easing = LinearEasing),
+                animation = tween(16000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "breath_spin"
@@ -911,13 +930,14 @@ private fun CosmicShieldGemStage(
         orbitalSpinState = null
     }
 
+    val elapsed = (totalSeconds - secondsRemaining).coerceAtLeast(0)
+    val cyclePos = elapsed % 12
     val phaseLabel = when {
         isStrictLock -> "STRICT"
         !hasRemainingPass -> "LOCKED"
         secondsRemaining <= 0 -> "READY"
         else -> {
-            val elapsed = (totalSeconds - secondsRemaining).coerceAtLeast(0)
-            when ((elapsed % 12)) {
+            when (cyclePos) {
                 in 0..3 -> "INHALE"
                 in 4..6 -> "HOLD"
                 else -> "EXHALE"
@@ -925,8 +945,22 @@ private fun CosmicShieldGemStage(
         }
     }
 
+    // Smooth target synchronized to 4s INHALE (expand) / 3s HOLD (luminous steady) / 5s EXHALE (contract)
+    val targetBreathExpansion = when {
+        isStrictLock || !hasRemainingPass -> 0.80f
+        secondsRemaining <= 0 -> 1.0f
+        cyclePos in 0..3 -> 0.78f + ((cyclePos + 1) / 4f) * 0.30f
+        cyclePos in 4..6 -> 1.08f
+        else -> 1.08f - ((cyclePos - 6) / 5f) * 0.30f
+    }
+    val smoothOrbExpansion by animateFloatAsState(
+        targetValue = targetBreathExpansion,
+        animationSpec = tween(durationMillis = 880, easing = EaseInOutSine),
+        label = "pearl_pause_orb_expansion"
+    )
+
     val isLockedOrExhausted = isStrictLock || !hasRemainingPass
-    val primaryGlow = if (isLockedOrExhausted) AccentCoral else AccentTeal
+    val primaryGlow = if (isLockedOrExhausted) AccentCoral else gemPalette.primary
     val secondaryGlow = if (isLockedOrExhausted) AccentAmber else OpalViolet
 
     Column(
@@ -935,48 +969,60 @@ private fun CosmicShieldGemStage(
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(164.dp)
+            modifier = Modifier.size(184.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val breathPhase = breathState?.value ?: 0.5f
                 val orbitalDeg = orbitalSpinState?.value ?: 0f
                 val center = Offset(size.width / 2f, size.height / 2f)
                 val maxR = size.minDimension / 2f
+                val expansion = smoothOrbExpansion
 
+                // Concentric luminous Pearl Pause-Gate Orb aura
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primaryGlow.copy(alpha = 0.28f + 0.14f * breathPhase),
-                            secondaryGlow.copy(alpha = 0.16f + 0.08f * breathPhase),
+                            MonoPureWhite.copy(alpha = 0.24f + 0.08f * breathPhase),
+                            primaryGlow.copy(alpha = 0.22f + 0.08f * breathPhase),
+                            secondaryGlow.copy(alpha = 0.12f),
                             Color.Transparent
                         ),
                         center = center,
-                        radius = maxR * (0.80f + 0.20f * breathPhase)
+                        radius = maxR * 0.92f * expansion
                     ),
-                    radius = maxR * (0.80f + 0.20f * breathPhase),
+                    radius = maxR * 0.92f * expansion,
                     center = center
                 )
 
+                // Outer breathing pearl ripple ring
                 drawCircle(
-                    color = primaryGlow.copy(alpha = 0.36f * (1f - breathPhase * 0.5f)),
-                    radius = maxR * (0.68f + 0.18f * breathPhase),
+                    color = MonoPureWhite.copy(alpha = 0.22f + 0.14f * (expansion - 0.78f)),
+                    radius = maxR * 0.84f * expansion,
                     center = center,
-                    style = Stroke(width = 1.2.dp.toPx())
+                    style = Stroke(width = 0.85.dp.toPx())
+                )
+
+                // Middle iridescent pearl-aurora ring
+                drawCircle(
+                    color = primaryGlow.copy(alpha = 0.42f),
+                    radius = maxR * 0.72f * (0.94f + 0.06f * expansion),
+                    center = center,
+                    style = Stroke(width = 1.1.dp.toPx())
                 )
 
                 rotate(degrees = orbitalDeg, pivot = center) {
                     drawCircle(
                         brush = Brush.sweepGradient(
-                            0.0f to primaryGlow,
-                            0.32f to MonoPureWhite.copy(alpha = 0.85f),
-                            0.66f to secondaryGlow,
-                            0.88f to OpalMint,
-                            1.0f to primaryGlow,
+                            0.0f to MonoPureWhite.copy(alpha = 0.88f),
+                            0.32f to primaryGlow.copy(alpha = 0.82f),
+                            0.66f to secondaryGlow.copy(alpha = 0.74f),
+                            0.88f to OpalMint.copy(alpha = 0.70f),
+                            1.0f to MonoPureWhite.copy(alpha = 0.88f),
                             center = center
                         ),
-                        radius = maxR * 0.68f,
+                        radius = maxR * 0.62f,
                         center = center,
-                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
             }
@@ -984,20 +1030,22 @@ private fun CosmicShieldGemStage(
             OpalFocusGemVisual(
                 isSessionActive = !isLockedOrExhausted,
                 isPowerSaveMode = isPowerSaveMode,
-                size = 112.dp,
-                showPedestal = true
+                size = 116.dp,
+                showPedestal = true,
+                tier = gemTier,
+                growthLevel = gemGrowthLevel
             )
         }
 
         if (!isStrictLock && hasRemainingPass && secondsRemaining > 0) {
             Surface(
                 color = MonoSurfaceElevated,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.7.dp, OpalActiveBorderBrush)
+                shape = CircleShape,
+                border = BorderStroke(0.55.dp, OpalActiveBorderBrush)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = "$phaseLabel • ",
@@ -1009,7 +1057,7 @@ private fun CosmicShieldGemStage(
                     )
                     Text(
                         text = "${secondsRemaining}s",
-                        color = OpalMint,
+                        color = MonoPureWhite,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,

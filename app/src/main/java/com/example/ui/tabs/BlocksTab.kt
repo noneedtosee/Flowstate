@@ -2,7 +2,6 @@ package com.example.ui.tabs
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,33 +9,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.compat.SystemPermissionsStatus
 import com.example.model.AmbientSoundscapeState
 import com.example.model.AppItem
@@ -51,20 +32,19 @@ import com.example.model.SessionMode
 import com.example.model.ShieldPreset
 import com.example.model.SoundscapeTrack
 import com.example.ui.components.ApexNavDestination
-import com.example.ui.components.OpalGlassSurface
-import com.example.ui.components.opalSpringClickable
-import com.example.ui.theme.EditorialSans
-import com.example.ui.theme.MonoMuted
-import com.example.ui.theme.MonoPureWhite
-import com.example.ui.theme.OpalActiveBorderBrush
-import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.components.OpalSegmentItem
+import com.example.ui.components.OpalSlidingSegmentedBar
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentTeal
+import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalViolet
 
 private enum class BlocksSection(
     val label: String,
     val destination: ApexNavDestination,
     val testTag: String
 ) {
-    SHIELD("Shield & Apps", ApexNavDestination.SHIELD, "blocks_segment_shield"),
+    SHIELD("Shield", ApexNavDestination.SHIELD, "blocks_segment_shield"),
     SCHEDULES("Schedules", ApexNavDestination.ROUTINES, "blocks_segment_schedules"),
     TIMER("Focus Timer", ApexNavDestination.FOCUS_TIMER, "blocks_segment_timer");
 
@@ -120,8 +100,35 @@ fun BlocksTab(
     onToggleSoundscapeSync: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptics = LocalHapticFeedback.current
     val activeSection = BlocksSection.fromDestination(activeDestination)
+    val sections = BlocksSection.values()
+    val blockedAppsCount = apps.count { it.isBlocked }
+    val activeRoutinesCount = routines.count { it.isEnabled }
+
+    val segmentItems = listOf(
+        OpalSegmentItem(
+            label = BlocksSection.SHIELD.label,
+            testTag = BlocksSection.SHIELD.testTag,
+            badgeDotColor = if (blockedAppsCount > 0) com.example.ui.theme.AccentTeal else null,
+            badgeText = if (blockedAppsCount > 0) "$blockedAppsCount" else null
+        ),
+        OpalSegmentItem(
+            label = BlocksSection.SCHEDULES.label,
+            testTag = BlocksSection.SCHEDULES.testTag,
+            badgeDotColor = if (activeRoutinesCount > 0) OpalViolet else null,
+            badgeText = if (activeRoutinesCount > 0) "$activeRoutinesCount" else null
+        ),
+        OpalSegmentItem(
+            label = BlocksSection.TIMER.label,
+            testTag = BlocksSection.TIMER.testTag,
+            badgeDotColor = when {
+                focusSession.isPaused -> AccentAmber
+                focusSession.isRunning -> OpalMint
+                else -> null
+            },
+            badgeText = if (focusSession.isRunning) "LIVE" else null
+        )
+    )
 
     Column(
         modifier = modifier
@@ -129,70 +136,16 @@ fun BlocksTab(
             .testTag("blocks_tab"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Opal Segmented Frosted Pill Bar: Shield & Apps | Schedules | Focus Timer
-        OpalGlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("blocks_segmented_bar")
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp)
-            ) {
-                val sections = BlocksSection.values()
-                val tabWidth = maxWidth / sections.size
-                val indicatorOffset by animateDpAsState(
-                    targetValue = tabWidth * activeSection.ordinal,
-                    animationSpec = spring(
-                        dampingRatio = 0.78f,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "blocks_segment_offset"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .offset(x = indicatorOffset)
-                        .width(tabWidth)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OpalGlassCardElevated)
-                        .border(0.85.dp, OpalActiveBorderBrush, RoundedCornerShape(14.dp))
-                )
-
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    sections.forEach { section ->
-                        val isSelected = section == activeSection
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
-                                    if (!isSelected) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    onSelectDestination(section.destination)
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag(section.testTag)
-                        ) {
-                            Text(
-                                text = section.label,
-                                color = if (isSelected) MonoPureWhite else MonoMuted,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontFamily = EditorialSans,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        // Opal Segmented Frosted Pill Bar: Shield | Schedules | Focus Timer
+        OpalSlidingSegmentedBar(
+            items = segmentItems,
+            selectedIndex = activeSection.ordinal,
+            onSelect = { index ->
+                onSelectDestination(sections[index].destination)
+            },
+            itemHeight = 44.dp,
+            barTag = "blocks_segmented_bar"
+        )
 
         Spacer(modifier = Modifier.height(2.dp))
 

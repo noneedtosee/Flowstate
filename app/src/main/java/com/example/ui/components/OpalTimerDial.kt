@@ -71,6 +71,7 @@ import com.example.ui.theme.MonoSilver
 import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSweepRingBrush
+import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalMint
@@ -374,7 +375,7 @@ fun OpalTimerDial(
             }
         }
 
-        // Frosted inner crystal lens core
+        // Pitch-black OLED crystal lens core with razor-thin pearl rim
         Box(
             modifier = Modifier
                 .size((size * 0.72f).dp)
@@ -382,14 +383,13 @@ fun OpalTimerDial(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            OpalGlassCardElevated,
-                            MonoSurface,
+                            MonoVoid.copy(alpha = 0.94f),
                             MonoPureBlack
                         )
                     )
                 )
                 .border(
-                    width = 1.dp,
+                    width = if (session.isRunning && !session.isPaused) 0.85.dp else 0.55.dp,
                     brush = if (session.isRunning && !session.isPaused) {
                         OpalActiveBorderBrush
                     } else {

@@ -68,13 +68,14 @@ import com.example.model.Routine
 import com.example.model.RoutineCategory
 import com.example.model.RoutineDifficulty
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.OpalBorderlessHeroHeader
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalPrimaryPillButton
-import com.example.ui.components.OpalSectionHeader
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.opalSpringClickable
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
@@ -128,9 +129,9 @@ fun RoutinesTab(
             .testTag("routines_tab"),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        OpalSectionHeader(
-            eyebrow = "Routines",
-            title = "Scheduled Blocks",
+        OpalBorderlessHeroHeader(
+            eyebrow = "SCHEDULES",
+            title = "Routine Curfews",
             trailing = {
                 OpalPrimaryPillButton(
                     onClick = {
@@ -192,7 +193,7 @@ fun RoutinesTab(
                         shape = RoundedCornerShape(12.dp)
                     )
                     .border(
-                        width = 0.8.dp,
+                        width = 0.65.dp,
                         color = if (allSelected) MonoPureWhite else MonoBorderHairline,
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -219,7 +220,7 @@ fun RoutinesTab(
                             shape = RoundedCornerShape(12.dp)
                         )
                         .border(
-                            width = 0.8.dp,
+                            width = 0.65.dp,
                             color = if (isSelected) MonoPureWhite else MonoBorderHairline,
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -363,9 +364,9 @@ fun RoutinesTab(
                         Text(
                             text = routine.name,
                             color = MonoPureWhite,
-                            fontSize = 17.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
+                            fontFamily = BrandDisplay
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))

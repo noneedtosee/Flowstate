@@ -79,6 +79,7 @@ import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.formatSummaryMinutes
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
@@ -348,18 +349,20 @@ fun CloudSyncDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Cloud Sync",
-                            color = MonoMuted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = EditorialSans
+                            text = "CLOUD SYNC",
+                            color = AccentTeal,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono,
+                            letterSpacing = 1.1.sp
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (currentUser != null) "Cloud Backup Connected" else "Local-Only Mode Active",
                             color = MonoPureWhite,
-                            fontSize = 17.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans
+                            fontFamily = BrandDisplay
                         )
                     }
                 }
@@ -384,7 +387,7 @@ fun CloudSyncDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(OpalGlassCardElevated)
-                            .border(0.8.dp, MonoBorderHairline, RoundedCornerShape(16.dp))
+                            .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(16.dp))
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -417,7 +420,7 @@ fun CloudSyncDialog(
 
                     OutlinedButton(
                         onClick = onDismiss,
-                        border = BorderStroke(0.8.dp, MonoBorderStrong),
+                        border = BorderStroke(0.65.dp, MonoBorderStrong),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = OpalGlassCardElevated,
                             contentColor = MonoOffWhite
@@ -562,7 +565,7 @@ fun CloudSyncDialog(
                                 }
                             },
                             enabled = !isWorking && cloudRepo != null,
-                            border = BorderStroke(0.8.dp, MonoBorderStrong),
+                            border = BorderStroke(0.65.dp, MonoBorderStrong),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = OpalGlassCardElevated,
                                 contentColor = MonoPureWhite
@@ -603,7 +606,7 @@ fun CloudSyncDialog(
                                 }
                             },
                             enabled = !isWorking,
-                            border = BorderStroke(0.8.dp, MonoBorderHairline),
+                            border = BorderStroke(0.65.dp, MonoBorderHairline),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()

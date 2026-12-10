@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,16 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,65 +49,58 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.AmbientSoundscapeState
-import com.example.model.BreathPattern
-import com.example.model.DailyIntentionEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
-import com.example.model.GuidedBreathState
+import com.example.model.formatSummaryMinutes
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentCoral
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
+import com.example.ui.theme.MonoFocusScoreRingBrush
 import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoOffWhite
-import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoSurfaceElevated
-import com.example.ui.theme.MonoFocusScoreRingBrush
+import com.example.ui.theme.MonoSurfaceHighlight
 import com.example.ui.theme.MonoSweepRingBrush
-import com.example.ui.theme.OpalActiveBorderBrush
-import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalMint
+import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 
 /**
- * Exact Opal Home Centerpiece Hero:
- * - Tier crest + focus percentile + day streak strip
- * - Luminous 3D Iridescent Focus Gem on obsidian pedestal inside the Focus Score Ring
- *   with cosmic 15-degree compass ticks and orbiting score beacon
- * - Interactive Screen Time vs. Time Reclaimed Bento tiles
- * - Primary Ivory Start Session CTA Pill (or Active Session live status pill)
+ * Authentic Opal Home Hero floating openly on pitch-black OLED void:
+ * - Floating Tier Crest + Shield presence + Streak & Percentile chips
+ * - Open orbital 5-level evolving caustic Gem hovering directly over the starfield
+ * - Oversized tabular Focus Score + horizontal Screen Time Budget Bar + Bento summary tiles
  */
 @Composable
 fun OpalHeroDialSection(
     stats: DailyScreenTimeStats,
     focusSession: FocusSession,
     focusProgress: FocusProgressState,
-    todayIntention: DailyIntentionEntry,
-    breathState: GuidedBreathState,
-    soundscapeState: AmbientSoundscapeState,
-    onSelectBreathPattern: (BreathPattern) -> Unit,
-    onToggleBreathReset: () -> Unit,
-    onCycleSoundscapeTrack: () -> Unit,
-    onToggleSoundscapePlay: () -> Unit,
-    onOpenFocusTab: () -> Unit,
     modifier: Modifier = Modifier,
+    dailyBudgetMinutes: Int = 240,
     streakDays: Int = 0,
-    onOpenQuickStartSheet: () -> Unit = onOpenFocusTab,
+    shieldedAppsCount: Int = 0,
     onOpenProfileTab: () -> Unit = {},
     onOpenAppShield: () -> Unit = {},
     isPowerSaveMode: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
     val isSessionActive = focusSession.isRunning
+    val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+    val gemPalette = remember(gemEvolution.tier) { gemPaletteFor(gemEvolution.tier) }
+
     val animatedScore by animateFloatAsState(
         targetValue = stats.focusScore.toFloat(),
         animationSpec = tween(700, easing = FastOutSlowInEasing),
@@ -124,6 +114,14 @@ fun OpalHeroDialSection(
     val animatedScoreInt = rememberAnimatedIntCount(
         target = stats.focusScore,
         label = "opal_hero_score_int"
+    )
+
+    val safeDailyBudget = dailyBudgetMinutes.coerceAtLeast(30)
+    val budgetRatio = (stats.totalScreenTimeMinutes.toFloat() / safeDailyBudget.toFloat()).coerceIn(0f, 1.2f)
+    val animatedBudgetFill by animateFloatAsState(
+        targetValue = budgetRatio.coerceIn(0.03f, 1f),
+        animationSpec = tween(650, easing = FastOutSlowInEasing),
+        label = "home_budget_fill"
     )
 
     val breathAnim: State<Float>?
@@ -153,460 +151,529 @@ fun OpalHeroDialSection(
         haloSpinAnim = null
     }
 
-    OpalGlassSurface(
-        shape = RoundedCornerShape(28.dp),
-        highlighted = isSessionActive,
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("opal_hero_dial_section")
+            .padding(horizontal = 2.dp)
+            .testTag("opal_hero_dial_section"),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        // Floating Tier Crest + Shield Status + Streak & Percentile Chips
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Tier Crest + Focus Percentile + Streak Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        text = focusProgress.currentTier.tierName.uppercase(),
-                        color = AccentTeal,
+                        text = gemEvolution.tier.tierName.uppercase(),
+                        color = gemPalette.primary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
-                        letterSpacing = 1.0.sp
+                        letterSpacing = 1.1.sp
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (isSessionActive) "Focus Shield Active" else "Daily Clarity",
-                        color = MonoPureWhite,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
+                    if (shieldedAppsCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(3.5.dp)
+                                .clip(CircleShape)
+                                .background(MonoMuted)
+                        )
+                        Text(
+                            text = "$shieldedAppsCount SHIELDED",
+                            color = MonoSilver,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Daily Clarity",
+                    color = MonoPureWhite,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = BrandDisplay,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (streakDays > 0) {
-                        Surface(
-                            color = AccentTealSoft,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(0.7.dp, AccentTeal.copy(alpha = 0.45f))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (streakDays > 0) {
+                    Surface(
+                        color = AccentTealSoft.copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.55.dp, AccentTeal.copy(alpha = 0.48f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalFireDepartment,
+                                contentDescription = "Streak days",
+                                tint = AccentTeal,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "${streakDays}d streak",
+                                text = "${streakDays}d",
                                 color = AccentTeal,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                fontFamily = PrecisionMono
                             )
                         }
                     }
-
-                    Surface(
-                        color = MonoSurfaceElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.75.dp, OpalSpecularBorderBrush)
-                    ) {
-                        Text(
-                            text = focusProgress.focusPercentileLabel,
-                            color = MonoSilver,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            // Cosmic 3D Focus Gem + Pedestal inside Focus Score Orbital Ring
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(260.dp)
-            ) {
-                Canvas(modifier = Modifier.size(260.dp)) {
-                    val breathPhase = breathAnim?.value ?: 0.45f
-                    val haloSpinDeg = haloSpinAnim?.value ?: 0f
-                    val dialPx = 260.dp.toPx()
-                    val outerStroke = 8.dp.toPx()
-                    val outerRadius = (dialPx - outerStroke - 14.dp.toPx()) / 2f
-                    val innerRadius = outerRadius - 12.dp.toPx()
-                    val tickOuter = outerRadius + 7.dp.toPx()
-                    val center = Offset(dialPx / 2f, dialPx / 2f)
-
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                AccentTeal.copy(alpha = (if (isSessionActive) 0.27f else 0.17f) + 0.08f * breathPhase),
-                                OpalViolet.copy(alpha = 0.14f + 0.06f * breathPhase),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = dialPx * (0.50f + 0.05f * breathPhase)
-                        ),
-                        radius = dialPx * (0.50f + 0.05f * breathPhase),
-                        center = center
-                    )
-
-                    // 24 subtle cosmic compass ticks around the outer orbit
-                    for (step in 0 until 24) {
-                        val isCardinal = step % 6 == 0
-                        val angleRad = Math.toRadians((step * 15.0) - 90.0)
-                        val cosA = kotlin.math.cos(angleRad).toFloat()
-                        val sinA = kotlin.math.sin(angleRad).toFloat()
-                        val innerTick = tickOuter - (if (isCardinal) 4.5.dp.toPx() else 2.2.dp.toPx())
-                        drawLine(
-                            color = if (isCardinal) {
-                                AccentTeal.copy(alpha = 0.45f)
-                            } else {
-                                MonoPureWhite.copy(alpha = 0.14f)
-                            },
-                            start = Offset(center.x + innerTick * cosA, center.y + innerTick * sinA),
-                            end = Offset(center.x + tickOuter * cosA, center.y + tickOuter * sinA),
-                            strokeWidth = if (isCardinal) 1.3.dp.toPx() else 0.8.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-
-                    rotate(degrees = haloSpinDeg, pivot = center) {
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                0.0f to AccentTeal.copy(alpha = 0.48f),
-                                0.35f to Color.Transparent,
-                                0.72f to OpalViolet.copy(alpha = 0.42f),
-                                1.0f to AccentTeal.copy(alpha = 0.48f),
-                                center = center
-                            ),
-                            radius = outerRadius + 5.dp.toPx(),
-                            center = center,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                    }
-
-                    drawCircle(
-                        color = MonoBorderHairline.copy(alpha = 0.78f),
-                        radius = outerRadius,
-                        style = Stroke(width = outerStroke)
-                    )
-                    val sweep = (animatedScore / 100f) * 360f
-                    if (sweep > 0.5f) {
-                        drawArc(
-                            brush = MonoFocusScoreRingBrush,
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            style = Stroke(width = outerStroke + 10.dp.toPx(), cap = StrokeCap.Round),
-                            alpha = 0.18f + 0.06f * breathPhase
-                        )
-                        drawArc(
-                            brush = MonoFocusScoreRingBrush,
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            style = Stroke(width = outerStroke, cap = StrokeCap.Round)
-                        )
-
-                        // Luminous orbiting beacon at the leading edge of the Focus Score arc
-                        val tipAngleRad = Math.toRadians((sweep - 90f).toDouble())
-                        val tipOffset = Offset(
-                            x = center.x + outerRadius * kotlin.math.cos(tipAngleRad).toFloat(),
-                            y = center.y + outerRadius * kotlin.math.sin(tipAngleRad).toFloat()
-                        )
-                        drawCircle(
-                            color = OpalMint.copy(alpha = 0.36f + 0.18f * breathPhase),
-                            radius = 7.dp.toPx(),
-                            center = tipOffset
-                        )
-                        drawCircle(
-                            color = MonoPureWhite,
-                            radius = 3.2.dp.toPx(),
-                            center = tipOffset
-                        )
-                    }
-
-                    drawCircle(
-                        color = MonoBorderHairline.copy(alpha = 0.45f),
-                        radius = innerRadius,
-                        style = Stroke(width = 3.dp.toPx())
-                    )
-                    if (animatedGoalSweep > 0.5f) {
-                        drawArc(
-                            brush = MonoSweepRingBrush,
-                            startAngle = -90f,
-                            sweepAngle = animatedGoalSweep,
-                            useCenter = false,
-                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                            alpha = 0.85f
-                        )
-                    }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(198.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(OpalGlassCardElevated, MonoSurface, MonoPureBlack)
-                            )
-                        )
-                        .border(
-                            width = 0.9.dp,
-                            brush = if (isSessionActive) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    color = MonoSurfaceElevated.copy(alpha = 0.86f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.55.dp, OpalSpecularBorderBrush)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(top = 4.dp)
-                    ) {
-                        OpalFocusGemVisual(
-                            isSessionActive = isSessionActive,
-                            isPowerSaveMode = isPowerSaveMode,
-                            size = 82.dp,
-                            showPedestal = true
-                        )
-
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        Text(
-                            text = "$animatedScoreInt",
-                            color = MonoPureWhite,
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            lineHeight = 36.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-
-                        Text(
-                            text = "FOCUS SCORE",
-                            color = AccentTeal,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 1.0.sp
-                        )
-
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        Text(
-                            text = "${focusProgress.pointsEarnedToday}/${focusProgress.dailyGoalPoints} PTS",
-                            color = MonoMuted,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = PrecisionMono,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Interactive Screen Time Today vs Time Reclaimed Bento Tiles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OpalGlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    elevated = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .opalSpringClickable(shape = RoundedCornerShape(16.dp)) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenProfileTab()
-                        }
-                        .testTag("home_screen_time_tile")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.HourglassTop,
-                                contentDescription = "Screen time today",
-                                tint = MonoSilver,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Screen Time",
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = EditorialSans
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stats.totalScreenTimeFormatted,
-                            color = MonoOffWhite,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${stats.pickupsToday} pickups • First ${stats.firstPickupTime}",
-                            color = MonoMuted,
-                            fontSize = 10.sp,
-                            fontFamily = EditorialSans,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                OpalGlassSurface(
-                    shape = RoundedCornerShape(16.dp),
-                    elevated = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .opalSpringClickable(shape = RoundedCornerShape(16.dp)) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenAppShield()
-                        }
-                        .testTag("home_time_saved_tile")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = "Time reclaimed",
-                                tint = OpalMint,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Time Saved",
-                                color = MonoSilver,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = EditorialSans
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stats.savedTimeFormatted,
-                            color = OpalMint,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Black,
-                            fontFamily = PrecisionMono,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${focusProgress.temptationsResistedToday} urges resisted",
-                            color = OpalMint.copy(alpha = 0.78f),
-                            fontSize = 10.sp,
-                            fontFamily = EditorialSans,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Primary Opal Action Pill OR Active Session Pill
-            if (isSessionActive) {
-                OpalSecondaryPillButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenFocusTab()
-                    },
-                    highlighted = true,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_active_session_pill")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Active Focus Session",
-                        tint = OpalMint,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${focusSession.mode.title} • ${focusSession.formattedRemaining}",
+                        text = focusProgress.focusPercentileLabel,
+                        color = MonoOffWhite,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Open Orbital 5-Level Evolving Caustic Gem hovering directly over pitch-black starfield
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(216.dp)
+        ) {
+            Canvas(modifier = Modifier.size(216.dp)) {
+                val breathPhase = breathAnim?.value ?: 0.45f
+                val haloSpinDeg = haloSpinAnim?.value ?: 0f
+                val dialPx = 216.dp.toPx()
+                val outerStroke = 6.dp.toPx()
+                val outerRadius = (dialPx - outerStroke - 14.dp.toPx()) / 2f
+                val innerRadius = outerRadius - 10.dp.toPx()
+                val tickOuter = outerRadius + 7.dp.toPx()
+                val center = Offset(dialPx / 2f, dialPx / 2f)
+
+                // Atmospheric halo blending seamlessly into pitch-black starfield
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            gemPalette.glow.copy(alpha = (if (isSessionActive) 0.24f else 0.14f) + 0.07f * breathPhase),
+                            gemPalette.secondary.copy(alpha = 0.10f + 0.04f * breathPhase),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = dialPx * (0.52f + 0.04f * breathPhase)
+                    ),
+                    radius = dialPx * (0.52f + 0.04f * breathPhase),
+                    center = center
+                )
+
+                // 24 precision astronomical tick marks
+                for (step in 0 until 24) {
+                    val isCardinal = step % 6 == 0
+                    val angleRad = Math.toRadians((step * 15.0) - 90.0)
+                    val cosA = kotlin.math.cos(angleRad).toFloat()
+                    val sinA = kotlin.math.sin(angleRad).toFloat()
+                    val innerTick = tickOuter - (if (isCardinal) 4.5.dp.toPx() else 2.2.dp.toPx())
+                    drawLine(
+                        color = if (isCardinal) {
+                            gemPalette.primary.copy(alpha = 0.56f)
+                        } else {
+                            MonoPureWhite.copy(alpha = 0.15f)
+                        },
+                        start = Offset(center.x + innerTick * cosA, center.y + innerTick * sinA),
+                        end = Offset(center.x + tickOuter * cosA, center.y + tickOuter * sinA),
+                        strokeWidth = if (isCardinal) 1.25.dp.toPx() else 0.75.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                rotate(degrees = haloSpinDeg, pivot = center) {
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            0.0f to gemPalette.primary.copy(alpha = 0.45f),
+                            0.35f to Color.Transparent,
+                            0.72f to gemPalette.secondary.copy(alpha = 0.38f),
+                            1.0f to gemPalette.primary.copy(alpha = 0.45f),
+                            center = center
+                        ),
+                        radius = outerRadius + 4.5.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 0.9.dp.toPx())
+                    )
+                }
+
+                drawCircle(
+                    color = MonoBorderHairline.copy(alpha = 0.52f),
+                    radius = outerRadius,
+                    style = Stroke(width = outerStroke)
+                )
+
+                val sweep = (animatedScore / 100f) * 360f
+                if (sweep > 0.5f) {
+                    drawArc(
+                        brush = MonoFocusScoreRingBrush,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        style = Stroke(width = outerStroke + 8.dp.toPx(), cap = StrokeCap.Round),
+                        alpha = 0.16f + 0.05f * breathPhase
+                    )
+                    drawArc(
+                        brush = MonoFocusScoreRingBrush,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        style = Stroke(width = outerStroke, cap = StrokeCap.Round)
+                    )
+
+                    val tipAngleRad = Math.toRadians((sweep - 90f).toDouble())
+                    val tipOffset = Offset(
+                        x = center.x + outerRadius * kotlin.math.cos(tipAngleRad).toFloat(),
+                        y = center.y + outerRadius * kotlin.math.sin(tipAngleRad).toFloat()
+                    )
+                    drawCircle(
+                        color = gemPalette.glow.copy(alpha = 0.42f + 0.16f * breathPhase),
+                        radius = 6.5.dp.toPx(),
+                        center = tipOffset
+                    )
+                    drawCircle(
                         color = MonoPureWhite,
-                        fontSize = 13.sp,
+                        radius = 2.8.dp.toPx(),
+                        center = tipOffset
+                    )
+                }
+
+                drawCircle(
+                    color = MonoBorderHairline.copy(alpha = 0.28f),
+                    radius = innerRadius,
+                    style = Stroke(width = 2.4.dp.toPx())
+                )
+                if (animatedGoalSweep > 0.5f) {
+                    drawArc(
+                        brush = MonoSweepRingBrush,
+                        startAngle = -90f,
+                        sweepAngle = animatedGoalSweep,
+                        useCenter = false,
+                        style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                        alpha = 0.85f
+                    )
+                }
+            }
+
+            // Open evolving Gem directly in the orbital center (no enclosed card box)
+            OpalFocusGemVisual(
+                isSessionActive = isSessionActive,
+                isPowerSaveMode = isPowerSaveMode,
+                size = 134.dp,
+                showPedestal = true,
+                tier = gemEvolution.tier,
+                growthLevel = gemEvolution.growthLevel,
+                isUnlocked = true,
+                showOrbitalHalo = true,
+                modifier = Modifier.opalSpringClickable(shape = CircleShape) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenProfileTab()
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Compact 5-Level Gem Growth Pill right beneath the orbital Gem
+        Surface(
+            color = MonoSurfaceElevated.copy(alpha = 0.78f),
+            shape = CircleShape,
+            border = BorderStroke(0.55.dp, OpalSpecularBorderBrush),
+            modifier = Modifier
+                .opalSpringClickable(shape = CircleShape) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenProfileTab()
+                }
+                .testTag("home_gem_growth_pill")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "${gemEvolution.tier.gemName.uppercase()} • LV ${gemEvolution.growthLevel}/${gemEvolution.maxGrowthLevel}",
+                    color = gemPalette.highlight,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono,
+                    letterSpacing = 0.7.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (lvl in 1..gemEvolution.maxGrowthLevel) {
+                        val filled = lvl <= gemEvolution.growthLevel
+                        Box(
+                            modifier = Modifier
+                                .size(width = if (lvl == gemEvolution.growthLevel) 10.dp else 5.dp, height = 5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (filled) gemPalette.primary else MonoSurfaceHighlight
+                                )
+                        )
+                    }
+                }
+                Text(
+                    text = when {
+                        gemEvolution.isMaxedOut -> "MAX"
+                        gemEvolution.nextGemTier != null && gemEvolution.growthLevel == gemEvolution.maxGrowthLevel ->
+                            "${gemEvolution.pointsToNextGem}p → ${gemEvolution.nextGemTier.gemName.substringBefore(" ")}"
+                        else -> "${gemEvolution.pointsToNextLevel}p"
+                    },
+                    color = MonoSilver,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = PrecisionMono,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Oversized Borderless Focus Score Readout below the Gem
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "$animatedScoreInt",
+                    color = MonoPureWhite,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono,
+                    lineHeight = 44.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "/100",
+                    color = MonoMuted,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = PrecisionMono,
+                    modifier = Modifier.padding(bottom = 7.dp),
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+            Text(
+                text = "FOCUS SCORE  •  ${focusProgress.pointsEarnedToday}/${focusProgress.dailyGoalPoints} PTS TODAY",
+                color = AccentTeal,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = PrecisionMono,
+                letterSpacing = 1.0.sp,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Horizontal Opal Screen Time Budget Bar
+        OpalGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            elevated = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .opalSpringClickable(shape = RoundedCornerShape(18.dp)) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenProfileTab()
+                }
+                .testTag("home_screen_time_budget_bar")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "DAILY SCREEN TIME BUDGET",
+                        color = MonoSilver,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = PrecisionMono,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "${stats.totalScreenTimeFormatted} / ${formatSummaryMinutes(safeDailyBudget)}",
+                        color = when {
+                            budgetRatio >= 1f -> AccentCoral
+                            budgetRatio >= 0.8f -> AccentAmber
+                            else -> MonoPureWhite
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
                         fontFamily = PrecisionMono,
                         style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(MonoSurfaceHighlight)
                 ) {
-                    OpalPrimaryPillButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onOpenQuickStartSheet()
-                        },
-                        shape = RoundedCornerShape(24.dp),
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .testTag("home_start_session_cta")
-                    ) {
+                            .fillMaxWidth(animatedBudgetFill)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    budgetRatio >= 1f -> Brush.horizontalGradient(listOf(AccentAmber, AccentCoral))
+                                    budgetRatio >= 0.8f -> Brush.horizontalGradient(listOf(AccentTeal, AccentAmber))
+                                    else -> OpalPrismLinearBrush
+                                }
+                            )
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Interactive Screen Time Today vs Time Reclaimed Bento Tiles
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                elevated = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .opalSpringClickable(shape = RoundedCornerShape(18.dp)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenProfileTab()
+                    }
+                    .testTag("home_screen_time_tile")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Start Focus Session",
-                            tint = MonoPureBlack,
-                            modifier = Modifier.size(19.dp)
+                            imageVector = Icons.Default.HourglassTop,
+                            contentDescription = "Screen time today",
+                            tint = MonoSilver,
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Start Session",
-                            color = MonoPureBlack,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "Screen Time",
+                            color = MonoSilver,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
                             fontFamily = EditorialSans
                         )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stats.totalScreenTimeFormatted,
+                        color = MonoPureWhite,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${stats.pickupsToday} pickups • ${stats.firstPickupTime}",
+                        color = MonoMuted,
+                        fontSize = 10.sp,
+                        fontFamily = EditorialSans,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(50.dp)
-                            .opalSpringClickable(shape = RoundedCornerShape(24.dp)) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenFocusTab()
-                            }
-                            .background(OpalGlassCardElevated, RoundedCornerShape(24.dp))
-                            .border(0.8.dp, OpalSpecularBorderBrush, RoundedCornerShape(24.dp))
-                            .testTag("home_configure_timer_button")
-                    ) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                elevated = true,
+                modifier = Modifier
+                    .weight(1f)
+                    .opalSpringClickable(shape = RoundedCornerShape(18.dp)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenAppShield()
+                    }
+                    .testTag("home_time_saved_tile")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Configure focus timer",
-                            tint = MonoPureWhite,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = "Time reclaimed",
+                            tint = OpalMint,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Time Saved",
+                            color = MonoSilver,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
                         )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stats.savedTimeFormatted,
+                        color = OpalMint,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${focusProgress.temptationsResistedToday} urges resisted",
+                        color = OpalMint.copy(alpha = 0.78f),
+                        fontSize = 10.sp,
+                        fontFamily = EditorialSans,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

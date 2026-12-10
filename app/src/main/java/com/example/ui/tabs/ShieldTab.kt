@@ -70,6 +70,7 @@ import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
 import com.example.ui.components.AppDailyLimitEditorSheet
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.OpalBorderlessHeroHeader
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.opalSpringClickable
@@ -80,6 +81,7 @@ import com.example.ui.theme.AccentCoral
 import com.example.ui.theme.AccentCoralSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderHairline
 import com.example.ui.theme.MonoBorderStrong
@@ -199,60 +201,42 @@ fun ShieldTab(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         OpalStaggeredReveal(index = 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "App Shield",
-                        color = MonoMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = EditorialSans
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Protected Apps & Limits",
-                        color = MonoPureWhite,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
-                    )
-                }
-
-                OpalGlassSurface(
-                    shape = RoundedCornerShape(12.dp),
-                    elevated = true,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                            onRefreshUsage()
-                        }
-                        .testTag("shield_sync_usage_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            OpalBorderlessHeroHeader(
+                eyebrow = "APP SHIELD",
+                title = "Protected Apps & Limits",
+                trailing = {
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(12.dp),
+                        elevated = true,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
+                                onRefreshUsage()
+                            }
+                            .testTag("shield_sync_usage_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Sync Installed Apps & Usage",
-                            tint = AccentTeal,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Sync",
-                            color = MonoPureWhite,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Sync Installed Apps & Usage",
+                                tint = AccentTeal,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Sync",
+                                color = MonoPureWhite,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = EditorialSans
+                            )
+                        }
                     }
                 }
-            }
+            )
         }
 
         // System Permissions Setup Card for Real Usage, Live Shield & WhatsApp Auto-Unlock
@@ -359,121 +343,21 @@ fun ShieldTab(
             }
         }
 
-        // Daily Break Passes Card (6 daily passes enforced) with iridescent pass pips
+        // Consolidated 2-Tier Bento Summary: Today's Protection KPIs + Daily Break Passes
         val hasPasses = focusProgress.emergencySnoozePasses > 0
         OpalStaggeredReveal(index = 2) {
             OpalGlassSurface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(22.dp),
+                elevated = true,
                 highlighted = hasPasses,
                 borderColor = if (hasPasses) null else AccentCoral,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("shield_break_passes_card")
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (hasPasses) AccentTealSoft else AccentCoralSoft)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.HourglassBottom,
-                                    contentDescription = "Daily Break Passes",
-                                    tint = if (hasPasses) AccentTeal else AccentCoral,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Daily Break Passes",
-                                    color = MonoPureWhite,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = EditorialSans
-                                )
-                                Text(
-                                    text = "$DEFAULT_DAILY_BREAK_PASSES daily passes for mindful breaks after ${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ breathing",
-                                    color = MonoMuted,
-                                    fontSize = 11.sp,
-                                    fontFamily = EditorialSans,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            color = if (hasPasses) AccentTealSoft else AccentCoralSoft,
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(
-                                0.7.dp,
-                                (if (hasPasses) AccentTeal else AccentCoral).copy(alpha = 0.55f)
-                            )
-                        ) {
-                            Text(
-                                text = "${focusProgress.emergencySnoozePasses} / $DEFAULT_DAILY_BREAK_PASSES",
-                                color = if (hasPasses) AccentTeal else AccentCoral,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = PrecisionMono,
-                                modifier = Modifier
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                                    .testTag("shield_passes_badge")
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        repeat(DEFAULT_DAILY_BREAK_PASSES) { idx ->
-                            val isRemaining = idx < focusProgress.emergencySnoozePasses
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(
-                                        brush = if (isRemaining) {
-                                            OpalPrismLinearBrush
-                                        } else {
-                                            Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
-                                        }
-                                    )
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Shield Resistance Stats Card
-        OpalStaggeredReveal(index = 3) {
-            OpalGlassSurface(
-                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("shield_resistance_card")
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -491,9 +375,29 @@ fun ShieldTab(
                             Text(
                                 text = "Today's Protection",
                                 color = MonoPureWhite,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = EditorialSans
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = BrandDisplay
+                            )
+                        }
+
+                        Surface(
+                            color = if (hasPasses) AccentTealSoft else AccentCoralSoft,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(
+                                0.65.dp,
+                                (if (hasPasses) AccentTeal else AccentCoral).copy(alpha = 0.55f)
+                            )
+                        ) {
+                            Text(
+                                text = "${focusProgress.emergencySnoozePasses} / $DEFAULT_DAILY_BREAK_PASSES PASSES",
+                                color = if (hasPasses) AccentTeal else AccentCoral,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                modifier = Modifier
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    .testTag("shield_passes_badge")
                             )
                         }
                     }
@@ -526,6 +430,67 @@ fun ShieldTab(
                                 .weight(1f)
                                 .testTag("shield_triggers_today_text")
                         )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MonoSurface)
+                            .border(0.65.dp, OpalSpecularBorderBrush, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("shield_break_passes_card"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.HourglassBottom,
+                                    contentDescription = "Daily Break Passes",
+                                    tint = if (hasPasses) AccentTeal else AccentCoral,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Daily Break Passes (${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ breathing)",
+                                    color = MonoSilver,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = EditorialSans,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            repeat(DEFAULT_DAILY_BREAK_PASSES) { idx ->
+                                val isRemaining = idx < focusProgress.emergencySnoozePasses
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(
+                                            brush = if (isRemaining) {
+                                                OpalPrismLinearBrush
+                                            } else {
+                                                Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
+                                            }
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -586,7 +551,7 @@ fun ShieldTab(
                                         shape = RoundedCornerShape(13.dp)
                                     )
                                     .border(
-                                        width = if (isSelected) 1.dp else 0.7.dp,
+                                        width = if (isSelected) 0.85.dp else 0.65.dp,
                                         brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
                                         shape = RoundedCornerShape(13.dp)
                                     )
@@ -1428,8 +1393,8 @@ private fun ShieldStatCell(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(OpalGlassCardElevated)
-            .border(0.7.dp, OpalSpecularBorderBrush, RoundedCornerShape(12.dp))
+            .background(MonoSurface)
+            .border(0.65.dp, OpalSpecularBorderBrush, RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Text(

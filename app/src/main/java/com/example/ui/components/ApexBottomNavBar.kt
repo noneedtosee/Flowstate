@@ -114,17 +114,17 @@ fun ApexBottomNavBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 28.dp, vertical = 8.dp)
             .testTag("apex_bottom_nav_bar")
     ) {
         Surface(
             color = OpalDockGlass,
-            shape = RoundedCornerShape(32.dp),
-            border = BorderStroke(0.85.dp, OpalSpecularBorderBrush),
-            shadowElevation = 16.dp,
+            shape = CircleShape,
+            border = BorderStroke(0.55.dp, OpalSpecularBorderBrush),
+            shadowElevation = 24.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 410.dp)
         ) {
             Box(
                 modifier = Modifier.background(
@@ -139,7 +139,7 @@ fun ApexBottomNavBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -149,7 +149,7 @@ fun ApexBottomNavBar(
                         val isPressed by interactionSource.collectIsPressedAsState()
 
                         val dotWidthState = animateDpAsState(
-                            targetValue = if (isSelected) 18.dp else 0.dp,
+                            targetValue = if (isSelected) 14.dp else 0.dp,
                             animationSpec = spring(
                                 dampingRatio = 0.72f,
                                 stiffness = Spring.StiffnessMediumLow
@@ -159,7 +159,7 @@ fun ApexBottomNavBar(
                         val iconScaleState = animateFloatAsState(
                             targetValue = when {
                                 isPressed -> 0.88f
-                                isSelected -> 1.12f
+                                isSelected -> 1.08f
                                 else -> 1.0f
                             },
                             animationSpec = spring(
@@ -177,10 +177,10 @@ fun ApexBottomNavBar(
                             modifier = Modifier
                                 .weight(1f)
                                 .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(CircleShape)
                                 .clickable(
                                     interactionSource = interactionSource,
-                                    indication = ripple(color = AccentTeal),
+                                    indication = ripple(color = MonoPureWhite),
                                     onClick = {
                                         if (!isSelected) {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -200,20 +200,20 @@ fun ApexBottomNavBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp, 28.dp)
+                                    .size(38.dp, 26.dp)
                                     .drawBehind {
                                         if (isSelected) {
                                             drawCircle(
                                                 brush = Brush.radialGradient(
                                                     colors = listOf(
-                                                        AccentTeal.copy(alpha = 0.28f),
-                                                        OpalViolet.copy(alpha = 0.14f),
+                                                        AccentTeal.copy(alpha = 0.30f),
+                                                        OpalViolet.copy(alpha = 0.16f),
                                                         Color.Transparent
                                                     ),
                                                     center = center,
-                                                    radius = size.maxDimension * 0.68f
+                                                    radius = size.maxDimension * 0.72f
                                                 ),
-                                                radius = size.maxDimension * 0.68f,
+                                                radius = size.maxDimension * 0.72f,
                                                 center = center
                                             )
                                         }
@@ -250,10 +250,10 @@ fun ApexBottomNavBar(
                             Box(
                                 modifier = Modifier
                                     .width(dotWidthState.value)
-                                    .height(3.dp)
+                                    .height(2.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isSelected) AccentTeal else Color.Transparent
+                                        if (isSelected) MonoPureWhite else Color.Transparent
                                     )
                             )
                         }
@@ -276,7 +276,7 @@ fun ApexSideNavRail(
 
     Surface(
         color = OpalDockGlass,
-        border = BorderStroke(0.8.dp, OpalSpecularBorderBrush),
+        border = BorderStroke(0.65.dp, OpalSpecularBorderBrush),
         modifier = modifier
             .fillMaxHeight()
             .width(88.dp)

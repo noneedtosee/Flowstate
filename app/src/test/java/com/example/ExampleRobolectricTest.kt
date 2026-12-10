@@ -1978,5 +1978,104 @@ class ExampleRobolectricTest {
             .edit().clear().commit()
         OpalRepository.resetForTests()
     }
+
+    @Test
+    fun testHomeQuickStartPresetsAndAppActionUpdates() {
+        OpalRepository.resetForTests()
+        val context = RuntimeEnvironment.getApplication()
+        val repo = OpalRepository.getInstance(context)
+
+        // 1. Verify 25m Pomodoro quick-duration launch sets mode, duration, and active running state
+        repo.startFocusSession(
+            durationMinutes = 25,
+            mode = SessionMode.POMODORO,
+            isDeepFocus = true,
+            isLockdownMode = false
+        )
+        assertTrue(repo.focusSession.value.isRunning)
+        assertEquals(25, repo.focusSession.value.durationMinutes)
+        assertEquals(SessionMode.POMODORO, repo.focusSession.value.mode)
+        assertFalse(repo.focusSession.value.isLockdownMode)
+        repo.stopFocusSession()
+
+        // 2. Verify 45m Lockdown quick-duration launch engages Lockdown mode
+        repo.startFocusSession(
+            durationMinutes = 45,
+            mode = SessionMode.DEEP_WORK,
+            isDeepFocus = true,
+            isLockdownMode = true
+        )
+        assertTrue(repo.focusSession.value.isRunning)
+        assertEquals(45, repo.focusSession.value.durationMinutes)
+        assertTrue(repo.focusSession.value.isLockdownMode)
+        repo.stopFocusSession()
+
+        // 3. Verify Home quick-action Shield toggle & Daily Limit persistence
+        val firstApp = repo.apps.value.firstOrNull()
+        if (firstApp != null) {
+            val wasBlocked = firstApp.isBlocked
+            repo.toggleAppBlocked(firstApp.packageName)
+            assertEquals(!wasBlocked, repo.apps.value.first { it.packageName == firstApp.packageName }.isBlocked)
+
+            repo.setAppDailyLimit(firstApp.packageName, 35)
+            assertEquals(35, repo.apps.value.first { it.packageName == firstApp.packageName }.dailyLimitMinutes)
+
+            // Restore initial blocked state
+            repo.toggleAppBlocked(firstApp.packageName)
+        }
+
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testFiveLevelGemGrowthAndUnlockSequence() {
+        // Starter Gem (Quartz Pearl) grows through Levels 1..5 from 0..149 pts
+        val lvl1 = FocusProgressState(careerPoints = 0).gemEvolution()
+        assertEquals(FocusTier.INITIATE, lvl1.tier)
+        assertEquals("Quartz Pearl", lvl1.tier.gemName)
+        assertEquals(1, lvl1.growthLevel)
+        assertEquals(FocusTier.PRACTITIONER, lvl1.nextGemTier)
+        assertFalse(lvl1.isAllUnlocked)
+
+        val lvl3 = FocusProgressState(careerPoints = 65).gemEvolution()
+        assertEquals(FocusTier.INITIATE, lvl3.tier)
+        assertEquals(3, lvl3.growthLevel)
+
+        val lvl5 = FocusProgressState(careerPoints = 145).gemEvolution()
+        assertEquals(FocusTier.INITIATE, lvl5.tier)
+        assertEquals(5, lvl5.growthLevel)
+        assertEquals(5, lvl5.pointsToNextGem)
+
+        // Transitions cleanly to Level 1 of the next Gem (Aqua Chalcedony) at 150 pts
+        val secondGem = FocusProgressState(careerPoints = 150).gemEvolution()
+        assertEquals(FocusTier.PRACTITIONER, secondGem.tier)
+        assertEquals("Aqua Chalcedony", secondGem.tier.gemName)
+        assertEquals(1, secondGem.growthLevel)
+
+        // Third Gem (Deep Sapphire) & Fourth Gem (Amethyst Prism)
+        val thirdGem = FocusProgressState(careerPoints = 430).gemEvolution()
+        assertEquals(FocusTier.ARCHITECT, thirdGem.tier)
+        assertEquals(2, thirdGem.growthLevel)
+
+        val fourthGem = FocusProgressState(careerPoints = 1050).gemEvolution()
+        assertEquals(FocusTier.MASTER, fourthGem.tier)
+        assertEquals(3, fourthGem.growthLevel)
+
+        // Final Gem (Iridescent Opal) at 1500+ grows through Lv 1..5 until mastered at 2250+
+        val apexLvl1 = FocusProgressState(careerPoints = 1500).gemEvolution()
+        assertEquals(FocusTier.APEX, apexLvl1.tier)
+        assertEquals("Iridescent Opal", apexLvl1.tier.gemName)
+        assertEquals(1, apexLvl1.growthLevel)
+        assertTrue(apexLvl1.isAllUnlocked)
+        assertFalse(apexLvl1.isMaxedOut)
+
+        val apexMax = FocusProgressState(careerPoints = 2300).gemEvolution()
+        assertEquals(FocusTier.APEX, apexMax.tier)
+        assertEquals(5, apexMax.growthLevel)
+        assertTrue(apexMax.isAllUnlocked)
+        assertTrue(apexMax.isMaxedOut)
+        assertEquals(0, apexMax.pointsToNextLevel)
+    }
 }
+
 

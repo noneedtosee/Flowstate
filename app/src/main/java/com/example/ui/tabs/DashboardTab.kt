@@ -12,55 +12,60 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.model.AmbientSoundscapeState
 import com.example.model.AppItem
-import com.example.model.BreathPattern
 import com.example.model.DailyIntentionEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.model.FocusTimerHistoryEntry
-import com.example.model.GuidedBreathState
 import com.example.model.IntentionMood
 import com.example.model.computeFocusDurationStreak
+import com.example.ui.components.AppDailyLimitEditorSheet
 import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.DailyIntentionReflectionCard
+import com.example.ui.components.HomeAppQuickActionSheet
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalHeroDialSection
 import com.example.ui.components.OpalStaggeredReveal
 import com.example.ui.components.opalSpringClickable
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentCoral
+import com.example.ui.theme.AccentCoralSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
+import com.example.ui.theme.BrandDisplay
 import com.example.ui.theme.EditorialSans
-import com.example.ui.theme.MonoDim
 import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
-import com.example.ui.theme.MonoSurfaceElevated
 import com.example.ui.theme.MonoSurfaceHighlight
-import com.example.ui.theme.OpalMint
 import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.PrecisionMono
 
@@ -71,21 +76,22 @@ fun DashboardTab(
     focusProgress: FocusProgressState,
     apps: List<AppItem>,
     todayIntention: DailyIntentionEntry,
-    breathState: GuidedBreathState,
-    soundscapeState: AmbientSoundscapeState,
     onSaveTodayIntention: (String, IntentionMood, String) -> Unit,
-    onSelectBreathPattern: (BreathPattern) -> Unit,
-    onToggleBreathReset: () -> Unit,
-    onCycleSoundscapeTrack: () -> Unit,
-    onToggleSoundscapePlay: () -> Unit,
-    onOpenFocusTab: () -> Unit,
     onOpenAppShield: () -> Unit,
     focusHistory: List<FocusTimerHistoryEntry> = emptyList(),
-    onOpenQuickStartSheet: () -> Unit = onOpenFocusTab,
+    snoozedApps: Map<String, Long> = emptyMap(),
+    onToggleAppBlocked: (String) -> Unit = {},
+    onSetAppDailyLimit: (String, Int) -> Unit = { _, _ -> },
+    onRelockAppNow: (String) -> Unit = {},
     onOpenProfileTab: () -> Unit = {},
+    dailyBudgetMinutes: Int = 240,
     isPowerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
+    var quickActionAppPackage by remember { mutableStateOf<String?>(null) }
+    var limitEditorAppPackage by remember { mutableStateOf<String?>(null) }
+
     val liveElapsedSeconds = if (focusSession.isRunning) {
         (focusSession.totalSeconds - focusSession.remainingSeconds).coerceAtLeast(0)
     } else {
@@ -106,112 +112,39 @@ fun DashboardTab(
     val topAppMaxMinutes = remember(apps) {
         (apps.take(4).maxOfOrNull { it.usageMinutesToday } ?: 1).coerceAtLeast(1)
     }
+    val shieldedAppsCount = remember(apps) { apps.count { it.isBlocked } }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("dashboard_tab"),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Opal Home Hero (3D Focus Gem + Pedestal, Score Ring, Screen Time / Time Saved, Start CTA)
+        // 1. Borderless Opal Home Hero floating over Cosmic Aurora Starfield
         OpalStaggeredReveal(index = 0) {
             OpalHeroDialSection(
                 stats = stats,
                 focusSession = focusSession,
                 focusProgress = focusProgress,
-                todayIntention = todayIntention,
-                breathState = breathState,
-                soundscapeState = soundscapeState,
-                onSelectBreathPattern = onSelectBreathPattern,
-                onToggleBreathReset = onToggleBreathReset,
-                onCycleSoundscapeTrack = onCycleSoundscapeTrack,
-                onToggleSoundscapePlay = onToggleSoundscapePlay,
-                onOpenFocusTab = onOpenFocusTab,
+                dailyBudgetMinutes = dailyBudgetMinutes,
                 streakDays = streakSummary.currentStreakDays,
-                onOpenQuickStartSheet = onOpenQuickStartSheet,
+                shieldedAppsCount = shieldedAppsCount,
+                onOpenProfileTab = onOpenProfileTab,
+                onOpenAppShield = onOpenAppShield,
                 isPowerSaveMode = isPowerSaveMode
             )
         }
 
-        // 2. Active Session / Shield Presence Strip
+        // 2. Collapsible Daily Anchor (Intention & Reflection)
         OpalStaggeredReveal(index = 1) {
-            OpalGlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                highlighted = focusSession.isRunning,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .opalSpringClickable(shape = RoundedCornerShape(18.dp)) {
-                        if (focusSession.isRunning) onOpenFocusTab() else onOpenAppShield()
-                    }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (focusSession.isRunning) OpalMint else AccentTeal)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = if (focusSession.isRunning) {
-                                    "Active Session • ${focusSession.formattedRemaining}"
-                                } else {
-                                    "${apps.count { it.isBlocked }} Apps Shielded"
-                                },
-                                color = MonoPureWhite,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = EditorialSans
-                            )
-                            Text(
-                                text = if (focusSession.isRunning) {
-                                    "${focusSession.mode.title} • Tap to manage"
-                                } else {
-                                    "${focusProgress.emergencySnoozePasses} daily break passes left"
-                                },
-                                color = MonoMuted,
-                                fontSize = 11.sp,
-                                fontFamily = EditorialSans
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = AccentTealSoft,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.65.dp, AccentTeal.copy(alpha = 0.4f))
-                    ) {
-                        Text(
-                            text = if (focusSession.isRunning) "Open" else "Blocks",
-                            color = AccentTeal,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = EditorialSans,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Today's Intention & Reflection Card
-        OpalStaggeredReveal(index = 2) {
             DailyIntentionReflectionCard(
                 entry = todayIntention,
                 onSaveEntry = onSaveTodayIntention
             )
         }
 
-        // 4. Today's Screen Time & Top Distractions Card
-        OpalStaggeredReveal(index = 3) {
+        // 3. Interactive Today's Screen Time & Most Used Apps Card
+        OpalStaggeredReveal(index = 2) {
             OpalGlassSurface(
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
@@ -227,18 +160,18 @@ fun DashboardTab(
                         Column {
                             Text(
                                 text = "TODAY'S TIMELINE",
-                                color = MonoMuted,
+                                color = AccentTeal,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                                 fontFamily = PrecisionMono,
-                                letterSpacing = 0.8.sp
+                                letterSpacing = 1.0.sp
                             )
                             Text(
                                 text = "Most Used Apps",
                                 color = MonoPureWhite,
-                                fontSize = 16.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = EditorialSans
+                                fontFamily = BrandDisplay
                             )
                         }
                         Row(
@@ -308,11 +241,39 @@ fun DashboardTab(
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val nowMillis = System.currentTimeMillis()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             apps.take(4).forEach { app ->
-                                val usageRatio = (app.usageMinutesToday.toFloat() / topAppMaxMinutes.toFloat())
-                                    .coerceIn(0.06f, 1f)
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val snoozeUntil = snoozedApps[app.packageName]
+                                val isOnBreak = snoozeUntil != null && snoozeUntil > nowMillis
+                                val minsRemaining = if (isOnBreak) {
+                                    (((snoozeUntil!! - nowMillis) + 59_999L) / 60_000L).coerceAtLeast(1L)
+                                } else {
+                                    0L
+                                }
+                                val isNearLimit = app.dailyLimitMinutes > 0 &&
+                                    !app.isLimitExceeded &&
+                                    app.usageMinutesToday >= (app.dailyLimitMinutes * 0.8f)
+
+                                val usageRatio = if (app.dailyLimitMinutes > 0) {
+                                    (app.usageMinutesToday.toFloat() / app.dailyLimitMinutes.toFloat())
+                                        .coerceIn(0.06f, 1f)
+                                } else {
+                                    (app.usageMinutesToday.toFloat() / topAppMaxMinutes.toFloat())
+                                        .coerceIn(0.06f, 1f)
+                                }
+
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            quickActionAppPackage = app.packageName
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                                        .testTag("home_top_app_row_${app.packageName}")
+                                ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -325,30 +286,62 @@ fun DashboardTab(
                                             AppPackageIcon(
                                                 packageName = app.packageName,
                                                 appName = app.appName,
-                                                size = 34.dp,
+                                                size = 36.dp,
                                                 cornerRadius = 11.dp,
-                                                badgeColor = if (app.isLimitExceeded) AccentCoral else AccentTeal,
-                                                showStatusDot = app.isBlocked
+                                                badgeColor = when {
+                                                    isOnBreak -> AccentAmber
+                                                    app.isLimitExceeded -> AccentCoral
+                                                    else -> AccentTeal
+                                                },
+                                                showStatusDot = app.isBlocked || isOnBreak
                                             )
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = app.appName,
-                                                    color = MonoOffWhite,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontFamily = EditorialSans,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                val subLabel = when {
-                                                    app.isLimitExceeded -> "Daily limit reached"
-                                                    app.isBlocked -> "Shielded • ${app.category.displayName}"
-                                                    else -> app.category.displayName
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = app.appName,
+                                                        color = MonoOffWhite,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontFamily = EditorialSans,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    val statusChip = when {
+                                                        isOnBreak -> Triple("BREAK ${minsRemaining}M", AccentAmber, AccentAmberSoft)
+                                                        app.isLimitExceeded -> Triple("OVER LIMIT", AccentCoral, AccentCoralSoft)
+                                                        app.isBlocked -> Triple("SHIELDED", AccentTeal, AccentTealSoft)
+                                                        else -> null
+                                                    }
+                                                    if (statusChip != null) {
+                                                        Surface(
+                                                            color = statusChip.third,
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            border = BorderStroke(0.55.dp, statusChip.second.copy(alpha = 0.45f))
+                                                        ) {
+                                                            Text(
+                                                                text = statusChip.first,
+                                                                color = statusChip.second,
+                                                                fontSize = 8.sp,
+                                                                fontWeight = FontWeight.Black,
+                                                                fontFamily = PrecisionMono,
+                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                val subLabel = if (app.dailyLimitMinutes > 0) {
+                                                    "${app.category.displayName} • ${app.dailyLimitMinutes}m limit"
+                                                } else {
+                                                    "${app.category.displayName} • Tap for Shield & Limit"
                                                 }
                                                 Text(
                                                     text = subLabel,
-                                                    color = if (app.isLimitExceeded) AccentCoral else MonoMuted,
+                                                    color = MonoMuted,
                                                     fontSize = 10.sp,
                                                     fontFamily = EditorialSans,
                                                     maxLines = 1,
@@ -359,15 +352,33 @@ fun DashboardTab(
 
                                         Spacer(modifier = Modifier.width(8.dp))
 
-                                        Text(
-                                            text = "${app.usageMinutesToday} min",
-                                            color = if (app.isLimitExceeded) AccentCoral else MonoSilver,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = PrecisionMono,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = if (app.dailyLimitMinutes > 0) {
+                                                    "${app.usageMinutesToday}/${app.dailyLimitMinutes}m"
+                                                } else {
+                                                    "${app.usageMinutesToday} min"
+                                                },
+                                                color = when {
+                                                    app.isLimitExceeded -> AccentCoral
+                                                    isNearLimit -> AccentAmber
+                                                    else -> MonoSilver
+                                                },
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = PrecisionMono,
+                                                style = TextStyle(fontFeatureSettings = "tnum")
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Manage ${app.appName}",
+                                                tint = MonoMuted,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
+
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -381,10 +392,10 @@ fun DashboardTab(
                                                 .height(4.dp)
                                                 .clip(RoundedCornerShape(2.dp))
                                                 .background(
-                                                    if (app.isLimitExceeded) {
-                                                        Brush.horizontalGradient(listOf(AccentCoral, AccentCoral))
-                                                    } else {
-                                                        OpalPrismLinearBrush
+                                                    when {
+                                                        app.isLimitExceeded -> Brush.horizontalGradient(listOf(AccentCoral, AccentCoral))
+                                                        isOnBreak || isNearLimit -> Brush.horizontalGradient(listOf(AccentAmber, AccentAmber))
+                                                        else -> OpalPrismLinearBrush
                                                     }
                                                 )
                                         )
@@ -396,5 +407,40 @@ fun DashboardTab(
                 }
             }
         }
+    }
+
+    // Quick Action Sheet for Tapped Most Used App
+    val selectedQuickActionApp = quickActionAppPackage?.let { pkg ->
+        apps.firstOrNull { it.packageName == pkg }
+    }
+    if (selectedQuickActionApp != null) {
+        HomeAppQuickActionSheet(
+            app = selectedQuickActionApp,
+            snoozedUntilMillis = snoozedApps[selectedQuickActionApp.packageName],
+            onToggleBlocked = { onToggleAppBlocked(selectedQuickActionApp.packageName) },
+            onEditDailyLimit = {
+                val pkg = selectedQuickActionApp.packageName
+                quickActionAppPackage = null
+                limitEditorAppPackage = pkg
+            },
+            onRelockNow = { onRelockAppNow(selectedQuickActionApp.packageName) },
+            onOpenBlocksTab = onOpenAppShield,
+            onDismiss = { quickActionAppPackage = null }
+        )
+    }
+
+    // Shared Daily Allowance Limit Editor Launched Directly from Home
+    val selectedLimitEditorApp = limitEditorAppPackage?.let { pkg ->
+        apps.firstOrNull { it.packageName == pkg }
+    }
+    if (selectedLimitEditorApp != null) {
+        AppDailyLimitEditorSheet(
+            app = selectedLimitEditorApp,
+            onSaveLimit = { newMinutes ->
+                onSetAppDailyLimit(selectedLimitEditorApp.packageName, newMinutes)
+                limitEditorAppPackage = null
+            },
+            onDismiss = { limitEditorAppPackage = null }
+        )
     }
 }
