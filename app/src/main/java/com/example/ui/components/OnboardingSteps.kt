@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -77,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.compat.OreoCompat
@@ -999,7 +1002,21 @@ internal fun OnboardingGoalBackupStep(
     onAuthStatusMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val signedInUser = currentFirebaseUserOrNull(context)
+    var signedInUser by remember { mutableStateOf(currentFirebaseUserOrNull(context)) }
+    DisposableEffect(context) {
+        val auth = try {
+            if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseAuth.getInstance() else null
+        } catch (_: Exception) {
+            null
+        }
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            signedInUser = firebaseAuth.currentUser
+        }
+        auth?.addAuthStateListener(listener)
+        onDispose {
+            auth?.removeAuthStateListener(listener)
+        }
+    }
     val dailyAvgMinutes = selectedWeeklyMinutes / 7
     val dailyHours = dailyAvgMinutes / 60
     val dailyRemMins = dailyAvgMinutes % 60
@@ -1205,7 +1222,8 @@ internal fun OnboardingGoalBackupStep(
                     fontFamily = EditorialSans
                 )
 
-                if (signedInUser != null) {
+                val activeSignedInUser = signedInUser
+                if (activeSignedInUser != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1217,7 +1235,7 @@ internal fun OnboardingGoalBackupStep(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = signedInUser.email ?: "Google account connected",
+                            text = activeSignedInUser.email ?: "Google account connected",
                             color = MonoPureWhite,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1236,6 +1254,7 @@ internal fun OnboardingGoalBackupStep(
                     GoogleSignInButton(
                         label = "Connect Google Backup",
                         onSignedIn = { user ->
+                            signedInUser = user
                             onAuthStatusMessage("Connected ${user.email ?: "Google account"} for cloud backup.")
                         },
                         onError = { msg ->

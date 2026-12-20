@@ -166,10 +166,19 @@ jobs:
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
+              echo "KEYSTORE_SOURCE=repo_base64" >> "$GITHUB_ENV"
+              echo "Restored debug.keystore from debug.keystore.base64."
             else
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+              echo "KEYSTORE_SOURCE=generated_random" >> "$GITHUB_ENV"
+              echo "::warning::debug.keystore.base64 was missing; generated a NEW random debug.keystore. Google Sign-In will reject this APK's SHA-1 unless registered in Firebase Console."
             fi
+          else
+            echo "KEYSTORE_SOURCE=existing" >> "$GITHUB_ENV"
           fi
+          SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | awk '/SHA1:/{print $2; exit}')"
+          echo "APK_SIGNING_SHA1=$SHA1" >> "$GITHUB_ENV"
+          echo "APK signing SHA-1: $SHA1"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -188,6 +197,31 @@ jobs:
             if [ -f app/build/generated/res/processDebugGoogleServices/values/values.xml ] && grep -q "default_web_client_id" app/build/generated/res/processDebugGoogleServices/values/values.xml; then
               echo "### Google Sign-In & Firebase: ENABLED" >> "$GITHUB_STEP_SUMMARY"
               echo "Verified default_web_client_id was generated into the phone APK."
+              python3 - <<'PY'
+          import json, os, sys
+          sha1_colon = os.environ.get("APK_SIGNING_SHA1", "").strip().upper()
+          sha1_hex = sha1_colon.replace(":", "").lower()
+          source = os.environ.get("KEYSTORE_SOURCE", "unknown")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          registered = sorted({
+              oc.get("android_info", {}).get("certificate_hash", "").lower()
+              for c in data.get("client", [])
+              for oc in c.get("oauth_client", [])
+              if oc.get("client_type") == 1 and oc.get("android_info", {}).get("certificate_hash")
+          })
+          matched = bool(sha1_hex) and sha1_hex in registered
+          with open(summary, "a", encoding="utf-8") as s:
+              s.write(f"\n- **Keystore source**: `{source}`\n")
+              s.write(f"- **APK signing SHA-1**: `{sha1_colon or 'UNKNOWN'}`\n")
+              if matched:
+                  s.write("- **Firebase OAuth SHA-1 check**: **MATCH** (ready for Google Sign-In)\n")
+              else:
+                  s.write("- **Firebase OAuth SHA-1 check**: **MISMATCH** — Google Sign-In will close after picking an account! Add the SHA-1 above in Firebase Console (or restore `debug.keystore.base64` in the repo).\n")
+          if not matched:
+              print(f"::warning::APK signing SHA-1 {sha1_colon} does not match any registered certificate_hash in google-services.json ({registered}).")
+          PY
             else
               echo "::warning::google-services.json was present, but default_web_client_id was not found in generated resources."
             fi
