@@ -72,21 +72,3 @@ data class GuidedBreathState(
     val phaseProgress: Float = 0f,
     val completedCycles: Int = 0
 )
-
-enum class SoundscapeTrack(
-    val title: String,
-    val subtitle: String,
-    val badge: String
-) {
-    MIDNIGHT_RAIN("Midnight Rain", "Soft filtered rainfall", "RAIN"),
-    VELVET_BROWN("Velvet Brown", "Deep low-end masking", "BROWN"),
-    ALPINE_BREEZE("Alpine Breeze", "Drifting mountain air", "WIND"),
-    OBSIDIAN_DRONE("Obsidian Drone", "Warm harmonic chord", "DRONE")
-}
-
-data class AmbientSoundscapeState(
-    val selectedTrack: SoundscapeTrack = SoundscapeTrack.MIDNIGHT_RAIN,
-    val isPlaying: Boolean = false,
-    val volume: Float = 0.55f,
-    val syncWithFocusSession: Boolean = true
-)

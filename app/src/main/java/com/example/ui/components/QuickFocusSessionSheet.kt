@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
@@ -49,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.model.AmbientSoundscapeState
 import com.example.model.BreathPattern
 import com.example.model.GuidedBreathState
 import com.example.model.SessionMode
@@ -73,11 +71,8 @@ import com.example.ui.theme.PrecisionMono
 @Composable
 fun QuickFocusSessionSheet(
     breathState: GuidedBreathState,
-    soundscapeState: AmbientSoundscapeState,
     onSelectBreathPattern: (BreathPattern) -> Unit,
     onToggleBreathReset: () -> Unit,
-    onCycleSoundscapeTrack: () -> Unit,
-    onToggleSoundscapePlay: () -> Unit,
     onStartSession: (durationMinutes: Int, mode: SessionMode, strictLock: Boolean) -> Unit,
     onOpenFullTimer: () -> Unit,
     onDismiss: () -> Unit,
@@ -342,93 +337,45 @@ fun QuickFocusSessionSheet(
                         }
                     }
 
-                    // Mindful Quick Toggles: Guided Breath Reset & Ambient Soundscape
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            highlighted = breathState.isRunning,
-                            modifier = Modifier
-                                .weight(1f)
-                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
-                                    if (!breathState.isRunning) {
-                                        onSelectBreathPattern(breathState.pattern)
-                                    }
-                                    onToggleBreathReset()
+                    // Mindful Quick Toggle: Guided Breath Reset
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(14.dp),
+                        elevated = true,
+                        highlighted = breathState.isRunning,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
+                                if (!breathState.isRunning) {
+                                    onSelectBreathPattern(breathState.pattern)
                                 }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Air,
-                                    contentDescription = "Guided Breath Reset",
-                                    tint = if (breathState.isRunning) AccentTeal else MonoSilver,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Column {
-                                    Text(
-                                        text = if (breathState.isRunning) "Breathing..." else "Breath Reset",
-                                        color = MonoPureWhite,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = EditorialSans
-                                    )
-                                    Text(
-                                        text = breathState.pattern.title,
-                                        color = MonoMuted,
-                                        fontSize = 10.sp,
-                                        fontFamily = EditorialSans
-                                    )
-                                }
+                                onToggleBreathReset()
                             }
-                        }
-
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(14.dp),
-                            elevated = true,
-                            highlighted = soundscapeState.isPlaying,
-                            modifier = Modifier
-                                .weight(1f)
-                                .opalSpringClickable(shape = RoundedCornerShape(14.dp)) {
-                                    if (soundscapeState.isPlaying) {
-                                        onCycleSoundscapeTrack()
-                                    } else {
-                                        onToggleSoundscapePlay()
-                                    }
-                                }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = "Ambient Soundscape",
-                                    tint = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
-                                    modifier = Modifier.size(16.dp)
+                            Icon(
+                                imageVector = Icons.Default.Air,
+                                contentDescription = "Guided Breath Reset",
+                                tint = if (breathState.isRunning) AccentTeal else MonoSilver,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Column {
+                                Text(
+                                    text = if (breathState.isRunning) "Breathing..." else "Breath Reset",
+                                    color = MonoPureWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = EditorialSans
                                 )
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Column {
-                                    Text(
-                                        text = if (soundscapeState.isPlaying) "Playing" else "Soundscape",
-                                        color = MonoPureWhite,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = EditorialSans
-                                    )
-                                    Text(
-                                        text = soundscapeState.selectedTrack.title,
-                                        color = MonoMuted,
-                                        fontSize = 10.sp,
-                                        fontFamily = EditorialSans
-                                    )
-                                }
+                                Text(
+                                    text = breathState.pattern.title,
+                                    color = MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontFamily = EditorialSans
+                                )
                             }
                         }
                     }

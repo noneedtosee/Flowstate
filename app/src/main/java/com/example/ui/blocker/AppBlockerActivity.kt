@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.example.data.OpalRepository
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.ui.components.FullScreenAppBlockerContent
 import com.example.ui.theme.ApexFocusTheme
 
@@ -22,6 +23,7 @@ class AppBlockerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repository = OpalRepository.getInstance(applicationContext)
+        repository.syncBlockerActivityTarget(intent?.getStringExtra(EXTRA_BLOCKED_PACKAGE))
 
         setContent {
             ApexFocusTheme {
@@ -55,6 +57,8 @@ class AppBlockerActivity : ComponentActivity() {
                         cooldownRemainingMillis = cooldownMillis,
                         totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
                         isPowerSaveMode = isPowerSaveMode,
+                        emergencyOverridesRemainingToday = focusProgress.remainingEmergencyOverridesToday,
+                        maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
                         onStayFocused = {
                             repository.recordTemptationResisted(appName = blockedApp?.appName)
                             exitToHomeScreen()
@@ -67,6 +71,16 @@ class AppBlockerActivity : ComponentActivity() {
                                 fromInAppSimulation = false
                             )
                             finish()
+                        },
+                        onEmergencyOverride = { emergencyReason ->
+                            val unlocked = repository.disableShieldViaEmergencyOverride(
+                                packageName = pkg,
+                                reason = emergencyReason
+                            )
+                            if (unlocked) {
+                                finish()
+                            }
+                            unlocked
                         }
                     )
                 }
@@ -78,16 +92,16 @@ class AppBlockerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (::repository.isInitialized) {
-            repository.checkExpiredBreaks()
             repository.refreshPowerStates()
+            repository.syncBlockerActivityTarget(intent.getStringExtra(EXTRA_BLOCKED_PACKAGE))
         }
     }
 
     override fun onResume() {
         super.onResume()
         if (::repository.isInitialized) {
-            repository.checkExpiredBreaks()
             repository.refreshPowerStates()
+            repository.syncBlockerActivityTarget(intent?.getStringExtra(EXTRA_BLOCKED_PACKAGE))
         }
     }
 

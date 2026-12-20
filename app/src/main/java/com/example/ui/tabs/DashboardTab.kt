@@ -84,6 +84,7 @@ fun DashboardTab(
     onSetAppDailyLimit: (String, Int) -> Unit = { _, _ -> },
     onRelockAppNow: (String) -> Unit = {},
     onOpenProfileTab: () -> Unit = {},
+    onCaptureAsteroid: () -> Int = { 0 },
     dailyBudgetMinutes: Int = 240,
     isPowerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
@@ -131,6 +132,7 @@ fun DashboardTab(
                 shieldedAppsCount = shieldedAppsCount,
                 onOpenProfileTab = onOpenProfileTab,
                 onOpenAppShield = onOpenAppShield,
+                onCaptureAsteroid = onCaptureAsteroid,
                 isPowerSaveMode = isPowerSaveMode
             )
         }

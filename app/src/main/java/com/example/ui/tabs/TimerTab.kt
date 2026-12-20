@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
-import com.example.model.AmbientSoundscapeState
 import com.example.model.BreathPattern
 import com.example.model.DailyIntentionEntry
 import com.example.model.FocusIntensity
@@ -73,8 +72,6 @@ import com.example.model.FocusProgressState
 import com.example.model.FocusSession
 import com.example.model.GuidedBreathState
 import com.example.model.SessionMode
-import com.example.model.SoundscapeTrack
-import com.example.ui.components.AmbientSoundscapeDeck
 import com.example.ui.components.FocusTabIntentionBanner
 import com.example.ui.components.GuidedBreathCard
 import com.example.ui.components.OpalBorderlessHeroHeader
@@ -116,13 +113,8 @@ fun TimerTab(
     onRefreshPermissions: () -> Unit = {},
     todayIntention: DailyIntentionEntry = DailyIntentionEntry(),
     breathState: GuidedBreathState = GuidedBreathState(),
-    soundscapeState: AmbientSoundscapeState = AmbientSoundscapeState(),
     onSelectBreathPattern: (BreathPattern) -> Unit = {},
     onToggleBreathReset: () -> Unit = {},
-    onSelectSoundscapeTrack: (SoundscapeTrack) -> Unit = {},
-    onToggleSoundscapePlay: () -> Unit = {},
-    onSetSoundscapeVolume: (Float) -> Unit = {},
-    onToggleSoundscapeSync: (Boolean) -> Unit = {},
     isPowerSaveMode: Boolean = false,
     dialSize: Int = 220,
     modifier: Modifier = Modifier
@@ -1171,22 +1163,13 @@ fun TimerTab(
             }
         }
 
-        // Integrated Focus Tools: Intention Anchor, Breath Reset, & Ambient Soundscapes
+        // Integrated Focus Tools: Intention Anchor & Breath Reset
         FocusTabIntentionBanner(entry = todayIntention)
 
         GuidedBreathCard(
             breathState = breathState,
             onSelectPattern = onSelectBreathPattern,
             onTogglePlay = onToggleBreathReset,
-            isPowerSaveMode = isPowerSaveMode
-        )
-
-        AmbientSoundscapeDeck(
-            soundscapeState = soundscapeState,
-            onSelectTrack = onSelectSoundscapeTrack,
-            onTogglePlay = onToggleSoundscapePlay,
-            onVolumeChange = onSetSoundscapeVolume,
-            onToggleSyncWithSession = onToggleSoundscapeSync,
             isPowerSaveMode = isPowerSaveMode
         )
     }

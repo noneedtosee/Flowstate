@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.DailyScreenTimeStats
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
+import com.example.model.computeAsteroidProximity
 import com.example.model.formatSummaryMinutes
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentCoral
@@ -94,13 +95,22 @@ fun OpalHeroDialSection(
     shieldedAppsCount: Int = 0,
     onOpenProfileTab: () -> Unit = {},
     onOpenAppShield: () -> Unit = {},
+    onCaptureAsteroid: () -> Int = { 0 },
     isPowerSaveMode: Boolean = false
 ) {
     val haptics = LocalHapticFeedback.current
     val isSessionActive = focusSession.isRunning
-    val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
-    val gemPalette = remember(gemEvolution.tier) { gemPaletteFor(gemEvolution.tier) }
+    val activeGem = remember(focusProgress) { focusProgress.activeFocusGem() }
+    val gemPalette = remember(activeGem.tier) { gemPaletteFor(activeGem.tier) }
+    val proximity = remember(stats.focusScore, focusProgress) {
+        computeAsteroidProximity(stats.focusScore, focusProgress)
+    }
 
+    val animatedProximityScale by animateFloatAsState(
+        targetValue = proximity.asteroidScale,
+        animationSpec = tween(720, easing = FastOutSlowInEasing),
+        label = "asteroid_proximity_scale"
+    )
     val animatedScore by animateFloatAsState(
         targetValue = stats.focusScore.toFloat(),
         animationSpec = tween(700, easing = FastOutSlowInEasing),
@@ -172,7 +182,7 @@ fun OpalHeroDialSection(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = gemEvolution.tier.tierName.uppercase(),
+                        text = activeGem.tier.tierName.uppercase(),
                         color = gemPalette.primary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
@@ -259,27 +269,30 @@ fun OpalHeroDialSection(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Open Orbital 5-Level Evolving Caustic Gem hovering directly over pitch-black starfield
+        // Open-Space Orbital Asteroid drifting into Capture Reticle as Focus Score climbs
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(216.dp)
+            modifier = Modifier.size(218.dp)
         ) {
-            Canvas(modifier = Modifier.size(216.dp)) {
+            Canvas(modifier = Modifier.size(218.dp)) {
                 val breathPhase = breathAnim?.value ?: 0.45f
                 val haloSpinDeg = haloSpinAnim?.value ?: 0f
-                val dialPx = 216.dp.toPx()
+                val dialPx = 218.dp.toPx()
                 val outerStroke = 6.dp.toPx()
                 val outerRadius = (dialPx - outerStroke - 14.dp.toPx()) / 2f
                 val innerRadius = outerRadius - 10.dp.toPx()
                 val tickOuter = outerRadius + 7.dp.toPx()
                 val center = Offset(dialPx / 2f, dialPx / 2f)
 
-                // Atmospheric halo blending seamlessly into pitch-black starfield
+                // Atmospheric halo intensifying as asteroid enters foreground capture range
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            gemPalette.glow.copy(alpha = (if (isSessionActive) 0.24f else 0.14f) + 0.07f * breathPhase),
-                            gemPalette.secondary.copy(alpha = 0.10f + 0.04f * breathPhase),
+                            gemPalette.glow.copy(
+                                alpha = ((if (isSessionActive || proximity.isInCaptureRange) 0.24f else 0.12f) +
+                                    0.07f * breathPhase) * (0.75f + proximity.proximityFraction * 0.45f)
+                            ),
+                            gemPalette.secondary.copy(alpha = 0.09f + 0.04f * breathPhase),
                             Color.Transparent
                         ),
                         center = center,
@@ -382,26 +395,118 @@ fun OpalHeroDialSection(
                 }
             }
 
-            // Open evolving Gem directly in the orbital center (no enclosed card box)
+            // Floating zero-gravity Space Asteroid inside open capture reticle (no pedestal)
             OpalFocusGemVisual(
                 isSessionActive = isSessionActive,
                 isPowerSaveMode = isPowerSaveMode,
-                size = 134.dp,
-                showPedestal = true,
-                tier = gemEvolution.tier,
-                growthLevel = gemEvolution.growthLevel,
+                size = 148.dp,
+                showPedestal = false,
+                tier = activeGem.tier,
+                growthLevel = activeGem.growthLevel,
                 isUnlocked = true,
                 showOrbitalHalo = true,
-                modifier = Modifier.opalSpringClickable(shape = CircleShape) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenProfileTab()
-                }
+                proximityScale = animatedProximityScale,
+                isInCaptureRange = proximity.isInCaptureRange,
+                isOverdrive = proximity.isOverdriveBonus,
+                showCaptureReticle = true,
+                isCapturedToday = proximity.capturedToday,
+                veinIntensity = 0.72f + proximity.proximityFraction * 0.58f,
+                modifier = Modifier
+                    .opalSpringClickable(shape = CircleShape) {
+                        if (proximity.canCapture) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCaptureAsteroid()
+                        } else {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenProfileTab()
+                        }
+                    }
+                    .testTag("home_orbital_asteroid_visual")
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Compact 5-Level Gem Growth Pill right beneath the orbital Gem
+        // Interactive Proximity Telemetry & 97+/99+ Asteroid Capture Pill CTA
+        Surface(
+            color = when {
+                proximity.canCapture && proximity.isOverdriveBonus -> OpalViolet.copy(alpha = 0.24f)
+                proximity.canCapture -> AccentTealSoft.copy(alpha = 0.92f)
+                proximity.capturedToday -> MonoSurfaceElevated.copy(alpha = 0.86f)
+                else -> MonoSurfaceElevated.copy(alpha = 0.72f)
+            },
+            shape = CircleShape,
+            border = BorderStroke(
+                width = if (proximity.canCapture) 1.0.dp else 0.55.dp,
+                brush = when {
+                    proximity.canCapture && proximity.isOverdriveBonus -> OpalPrismLinearBrush
+                    proximity.canCapture -> Brush.horizontalGradient(listOf(OpalMint, AccentTeal))
+                    proximity.capturedToday -> Brush.horizontalGradient(
+                        listOf(OpalMint.copy(alpha = 0.45f), AccentTeal.copy(alpha = 0.45f))
+                    )
+                    else -> OpalSpecularBorderBrush
+                }
+            ),
+            modifier = Modifier
+                .opalSpringClickable(shape = CircleShape) {
+                    if (proximity.canCapture) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onCaptureAsteroid()
+                    } else {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenProfileTab()
+                    }
+                }
+                .testTag("home_capture_asteroid_button")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                proximity.canCapture && proximity.isOverdriveBonus -> OpalViolet
+                                proximity.canCapture || proximity.capturedToday -> OpalMint
+                                proximity.focusScore >= 82 -> AccentAmber
+                                else -> MonoSilver
+                            }
+                        )
+                )
+                Text(
+                    text = when {
+                        proximity.canCapture && proximity.isOverdriveBonus ->
+                            "OVERDRIVE 99+ • CAPTURE & LOCK (+60 PTS)"
+                        proximity.canCapture ->
+                            "CAPTURE & LOCK IN CABINET • +35 PTS"
+                        proximity.capturedToday ->
+                            "VAULTED IN CABINET (${focusProgress.capturedAsteroids.size}) • TAP TO EQUIP"
+                        else ->
+                            "${proximity.zoneLabel} • ${proximity.distanceKm} KM • CAPTURE AT 97+"
+                    },
+                    color = when {
+                        proximity.canCapture -> MonoPureWhite
+                        proximity.capturedToday -> OpalMint
+                        else -> MonoSilver
+                    },
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = PrecisionMono,
+                    letterSpacing = 0.65.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Compact Active Focus Gem 5-Level Pill right beneath the Capture CTA
         Surface(
             color = MonoSurfaceElevated.copy(alpha = 0.78f),
             shape = CircleShape,
@@ -418,8 +523,16 @@ fun OpalHeroDialSection(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
+                val stageLabel = if (activeGem.growthLevel >= activeGem.maxGrowthLevel) {
+                    "TRUE FORM • LV 5"
+                } else {
+                    "CRACK ${activeGem.growthLevel}/4"
+                }
                 Text(
-                    text = "${gemEvolution.tier.gemName.uppercase()} • LV ${gemEvolution.growthLevel}/${gemEvolution.maxGrowthLevel}",
+                    text = buildString {
+                        if (activeGem.isUsingVaultSpecimen) append("EQUIPPED ")
+                        append("${activeGem.displayName.uppercase()} • $stageLabel")
+                    },
                     color = gemPalette.highlight,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Black,
@@ -427,11 +540,11 @@ fun OpalHeroDialSection(
                     letterSpacing = 0.7.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (lvl in 1..gemEvolution.maxGrowthLevel) {
-                        val filled = lvl <= gemEvolution.growthLevel
+                    for (lvl in 1..activeGem.maxGrowthLevel) {
+                        val filled = lvl <= activeGem.growthLevel
                         Box(
                             modifier = Modifier
-                                .size(width = if (lvl == gemEvolution.growthLevel) 10.dp else 5.dp, height = 5.dp)
+                                .size(width = if (lvl == activeGem.growthLevel) 10.dp else 5.dp, height = 5.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (filled) gemPalette.primary else MonoSurfaceHighlight
@@ -441,10 +554,12 @@ fun OpalHeroDialSection(
                 }
                 Text(
                     text = when {
-                        gemEvolution.isMaxedOut -> "MAX"
-                        gemEvolution.nextGemTier != null && gemEvolution.growthLevel == gemEvolution.maxGrowthLevel ->
-                            "${gemEvolution.pointsToNextGem}p → ${gemEvolution.nextGemTier.gemName.substringBefore(" ")}"
-                        else -> "${gemEvolution.pointsToNextLevel}p"
+                        activeGem.isMaxedOut -> "TRUE FORM"
+                        activeGem.nextGemTier != null && activeGem.growthLevel == activeGem.maxGrowthLevel ->
+                            "${activeGem.pointsToMaxOrNextTier}p → ${activeGem.nextGemTier.gemName.substringBefore(" ")}"
+                        activeGem.growthLevel == activeGem.maxGrowthLevel - 1 ->
+                            "${activeGem.pointsToNextLevel}p → TRUE FORM"
+                        else -> "${activeGem.pointsToNextLevel}p"
                     },
                     color = MonoSilver,
                     fontSize = 9.sp,

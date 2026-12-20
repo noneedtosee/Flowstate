@@ -42,8 +42,13 @@ object AppBlockerEngine {
         app: AppItem,
         session: FocusSession,
         routines: List<Routine>,
-        isSnoozed: Boolean
+        isSnoozed: Boolean,
+        isUnlockBypassed: Boolean = false
     ): BlockDecision {
+        if (isUnlockBypassed && !app.isBlocked) {
+            return BlockDecision(shouldBlock = false, reason = "Unlocked via study or emergency override")
+        }
+
         if (isSnoozed) {
             return BlockDecision(shouldBlock = false, reason = "App is temporarily snoozed")
         }

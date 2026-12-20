@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -71,6 +72,7 @@ import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppItem
 import com.example.model.AppScreenTimeDailyEntry
 import com.example.model.AppUnlockReasonLog
+import com.example.model.CapturedAsteroidGem
 import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
@@ -121,6 +123,7 @@ import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalMint
 import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -155,6 +158,7 @@ fun StatsTab(
     focusProgress: FocusProgressState = FocusProgressState(),
     isWatchSyncRunning: Boolean = false,
     isPowerSaveMode: Boolean = false,
+    onEquipCapturedAsteroid: (String?) -> Unit = {},
     onOpenCloudSync: () -> Unit = {},
     onOpenWatchSync: () -> Unit = {},
     onOpenSetupGuide: () -> Unit = {},
@@ -242,10 +246,16 @@ fun StatsTab(
             .testTag("stats_tab"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Borderless Profile Identity Hero + Milestone Gem Shelf + Bento KPI Grid
+        // Borderless Profile Identity Hero + Milestone Cabinet + Bento KPI Grid
         val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
-        val activeGemPalette = remember(gemEvolution.tier) { gemPaletteFor(gemEvolution.tier) }
+        val activeGem = remember(focusProgress) { focusProgress.activeFocusGem() }
+        val activeGemPalette = remember(activeGem.tier) { gemPaletteFor(activeGem.tier) }
         var inspectedGemTier by remember(gemEvolution.tier) { mutableStateOf(gemEvolution.tier) }
+        var inspectedVaultId by remember(focusProgress.equippedAsteroidId, focusProgress.capturedAsteroids.size) {
+            mutableStateOf(
+                focusProgress.equippedAsteroidId ?: focusProgress.capturedAsteroids.firstOrNull()?.id
+            )
+        }
 
         OpalStaggeredReveal(index = 0) {
             Column(
@@ -269,15 +279,23 @@ fun StatsTab(
                             isSessionActive = true,
                             isPowerSaveMode = isPowerSaveMode,
                             size = 72.dp,
-                            showPedestal = true,
-                            tier = gemEvolution.tier,
-                            growthLevel = gemEvolution.growthLevel,
+                            showPedestal = false,
+                            tier = activeGem.tier,
+                            growthLevel = activeGem.growthLevel,
                             isUnlocked = true
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
+                            val heroStageTag = if (activeGem.growthLevel >= activeGem.maxGrowthLevel) {
+                                "TRUE FORM • LV 5"
+                            } else {
+                                "CRACK ${activeGem.growthLevel}/4"
+                            }
                             Text(
-                                text = "${gemEvolution.tier.gemName.uppercase()} • LV ${gemEvolution.growthLevel}/${gemEvolution.maxGrowthLevel}",
+                                text = buildString {
+                                    if (activeGem.isUsingVaultSpecimen) append("EQUIPPED • ")
+                                    append("${activeGem.displayName.uppercase()} • $heroStageTag")
+                                },
                                 color = activeGemPalette.primary,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
@@ -288,7 +306,7 @@ fun StatsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = gemEvolution.tier.tierName,
+                                text = activeGem.tier.tierName,
                                 color = MonoPureWhite,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
@@ -298,7 +316,7 @@ fun StatsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${focusProgress.careerPoints} pts • ${focusProgress.focusPercentileLabel}",
+                                text = "${focusProgress.careerPoints} pts • ${focusProgress.capturedAsteroids.size} captured",
                                 color = MonoSilver,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -330,7 +348,7 @@ fun StatsTab(
                     }
                 }
 
-                // Horizontal Milestone Gem Shelf (All 5 Mineral Tiers with 5-level progression)
+                // Milestone Cabinet: 5 Mineral Asteroid Tiers + Captured Asteroid Vault (Dated, Score-Stamped, Equippable & Maxable)
                 OpalGlassSurface(
                     shape = RoundedCornerShape(20.dp),
                     elevated = false,
@@ -344,13 +362,15 @@ fun StatsTab(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val totalGemCount = FocusTier.values().size
+                        val unlockedGemCount = FocusTier.values().count { focusProgress.careerPoints >= it.thresholdPoints }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "MILESTONE GEM SHELF",
+                                text = "MILESTONE CABINET • $unlockedGemCount/$totalGemCount",
                                 color = MonoSilver,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Black,
@@ -359,9 +379,9 @@ fun StatsTab(
                             )
                             Text(
                                 text = when {
-                                    gemEvolution.isMaxedOut -> "ALL 5 GEMS MASTERED"
+                                    gemEvolution.isMaxedOut -> "ALL $totalGemCount GEMS TRUE FORM"
                                     gemEvolution.nextGemTier != null -> "${gemEvolution.pointsToNextGem} PTS TO ${gemEvolution.nextGemTier.gemName.uppercase()}"
-                                    else -> "CROWN GEM UNLOCKED"
+                                    else -> "ASTRAL FORM UNLOCKED"
                                 },
                                 color = activeGemPalette.primary,
                                 fontSize = 9.5.sp,
@@ -451,8 +471,9 @@ fun StatsTab(
                                         }
                                         Text(
                                             text = when {
-                                                isCurrentTier -> "LV ${gemEvolution.growthLevel}/5"
-                                                tierUnlocked -> "UNLOCKED"
+                                                isCurrentTier && gemEvolution.growthLevel >= 5 -> "TRUE FORM"
+                                                isCurrentTier -> "CRACK ${gemEvolution.growthLevel}/4"
+                                                tierUnlocked -> "TRUE FORM"
                                                 else -> "${tier.thresholdPoints} PTS"
                                             },
                                             color = when {
@@ -499,9 +520,14 @@ fun StatsTab(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = when {
-                                        isInspectedCurrent && gemEvolution.isMaxedOut -> "Mastered (Lv 5/5)"
-                                        isInspectedCurrent -> "${gemEvolution.pointsToNextLevel} pts to Lv ${(gemEvolution.growthLevel + 1).coerceAtMost(5)}"
-                                        isInspectedUnlocked -> "5/5 Complete"
+                                        isInspectedCurrent && gemEvolution.isMaxedOut -> "True Form Revealed (Lv 5/5)"
+                                        isInspectedCurrent && gemEvolution.growthLevel == 5 ->
+                                            "True Form! ${gemEvolution.pointsToNextGem}p to ${gemEvolution.nextGemTier?.gemName ?: "Next"}"
+                                        isInspectedCurrent && gemEvolution.growthLevel == 4 ->
+                                            "${gemEvolution.pointsToNextLevel} pts to True Form (Lv 5)"
+                                        isInspectedCurrent ->
+                                            "${gemEvolution.pointsToNextLevel} pts to Crack ${gemEvolution.growthLevel + 1}/4"
+                                        isInspectedUnlocked -> "True Form Revealed (Lv 5/5)"
                                         else -> "${(inspectedGemTier.thresholdPoints - focusProgress.careerPoints).coerceAtLeast(1)} pts to unlock"
                                     },
                                     color = if (isInspectedUnlocked) inspectedPalette.primary else MonoSilver,
@@ -534,6 +560,312 @@ fun StatsTab(
                                             }
                                         )
                                 )
+                            }
+                        }
+
+                        // Vaulted Captured Asteroids Section inside the Milestone Cabinet
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.6.dp)
+                                .background(MonoBorderHairline)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CAPTURED ASTEROID VAULT",
+                                color = MonoSilver,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                letterSpacing = 0.9.sp
+                            )
+                            Text(
+                                text = "${focusProgress.capturedAsteroids.size} LOCKED",
+                                color = if (focusProgress.capturedAsteroids.isNotEmpty()) OpalMint else MonoMuted,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+
+                        val capturedList = focusProgress.capturedAsteroids
+                        if (capturedList.isEmpty()) {
+                            Surface(
+                                color = MonoSurfaceElevated.copy(alpha = 0.52f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(0.55.dp, MonoBorderHairline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("profile_cabinet_empty_state")
+                            ) {
+                                Text(
+                                    text = "Reach Focus Score 97+ on Home to capture an asteroid and lock it here with its capture date & score. Equip any vaulted gem to grow it to Lv 5/5.",
+                                    color = MonoSilver,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    fontFamily = EditorialSans,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        } else {
+                            val selectedSpecimen: CapturedAsteroidGem = capturedList.firstOrNull {
+                                it.id == inspectedVaultId
+                            } ?: capturedList.first()
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                capturedList.forEach { specimen ->
+                                    val isEquipped = specimen.id == focusProgress.equippedAsteroidId
+                                    val isSelected = specimen.id == selectedSpecimen.id
+                                    val specimenPalette = gemPaletteFor(specimen.tier)
+
+                                    OpalGlassSurface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        elevated = isEquipped || isSelected,
+                                        highlighted = isSelected,
+                                        borderColor = when {
+                                            isEquipped -> OpalMint
+                                            isSelected -> specimenPalette.primary
+                                            else -> null
+                                        },
+                                        modifier = Modifier
+                                            .width(126.dp)
+                                            .opalSpringClickable(shape = RoundedCornerShape(16.dp)) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                inspectedVaultId = specimen.id
+                                            }
+                                            .testTag("profile_cabinet_specimen_${specimen.id}")
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.TopEnd, modifier = Modifier.fillMaxWidth()) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    OpalFocusGemVisual(
+                                                        isSessionActive = isEquipped,
+                                                        isPowerSaveMode = isPowerSaveMode,
+                                                        size = 46.dp,
+                                                        showPedestal = false,
+                                                        tier = specimen.tier,
+                                                        growthLevel = specimen.growthLevel,
+                                                        isUnlocked = true,
+                                                        isOverdrive = specimen.isOverdriveCapture,
+                                                        showOrbitalHalo = isEquipped
+                                                    )
+                                                }
+                                                if (isEquipped) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "Equipped Focus Gem",
+                                                        tint = OpalMint,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Text(
+                                                text = specimen.tier.gemName.substringBefore(" "),
+                                                color = MonoPureWhite,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = specimen.formattedCaptureDate(),
+                                                color = MonoSilver,
+                                                fontSize = 9.sp,
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = if (specimen.isOverdriveCapture) {
+                                                    "SCORE ${specimen.capturedFocusScore} • 99+"
+                                                } else {
+                                                    "SCORE ${specimen.capturedFocusScore}/100"
+                                                },
+                                                color = if (specimen.isOverdriveCapture) OpalViolet else specimenPalette.primary,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                                for (lvl in 1..5) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(width = 8.dp, height = 3.5.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (lvl <= specimen.growthLevel) {
+                                                                    specimenPalette.primary
+                                                                } else {
+                                                                    MonoSurfaceHighlight
+                                                                }
+                                                            )
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = if (specimen.isMaxLevel) "TRUE FORM • 5/5" else "CRACK ${specimen.growthLevel}/4",
+                                                color = if (specimen.isMaxLevel) OpalMint else specimenPalette.highlight,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = PrecisionMono
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Selected Vault Specimen Inspector & Equip as Focus Gem Control
+                            val selectedPalette = gemPaletteFor(selectedSpecimen.tier)
+                            val isSelectedEquipped = selectedSpecimen.id == focusProgress.equippedAsteroidId
+                            Surface(
+                                color = MonoSurfaceElevated.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    0.65.dp,
+                                    if (isSelectedEquipped) OpalMint.copy(alpha = 0.55f) else MonoBorderHairline
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${selectedSpecimen.tier.gemName} Asteroid",
+                                                color = MonoPureWhite,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = EditorialSans,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "Captured ${selectedSpecimen.formattedCaptureDate()} • Focus Score ${selectedSpecimen.capturedFocusScore}/100",
+                                                color = MonoSilver,
+                                                fontSize = 10.sp,
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = when {
+                                                selectedSpecimen.isMaxLevel -> "TRUE FORM • 5/5"
+                                                selectedSpecimen.growthLevel == 4 -> "${selectedSpecimen.pointsToNextLevel}p to True Form"
+                                                else -> "CRACK ${selectedSpecimen.growthLevel}/4 • ${selectedSpecimen.pointsToNextLevel}p"
+                                            },
+                                            color = if (selectedSpecimen.isMaxLevel) OpalMint else selectedPalette.primary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = PrecisionMono,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(MonoSurfaceHighlight)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(selectedSpecimen.overallProgress.coerceIn(0.05f, 1f))
+                                                .height(4.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(selectedPalette.primary, selectedPalette.refraction)
+                                                    )
+                                                )
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = if (isSelectedEquipped) AccentTealSoft else selectedPalette.primary.copy(alpha = 0.22f),
+                                            shape = CircleShape,
+                                            border = BorderStroke(
+                                                0.75.dp,
+                                                if (isSelectedEquipped) OpalMint else selectedPalette.primary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .opalSpringClickable(shape = CircleShape) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    if (isSelectedEquipped) {
+                                                        onEquipCapturedAsteroid(null)
+                                                    } else {
+                                                        onEquipCapturedAsteroid(selectedSpecimen.id)
+                                                    }
+                                                }
+                                                .testTag("profile_equip_asteroid_button")
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                            ) {
+                                                Text(
+                                                    text = when {
+                                                        isSelectedEquipped && selectedSpecimen.isMaxLevel ->
+                                                            "Active Focus Gem (Maxed) • Tap for Auto"
+                                                        isSelectedEquipped ->
+                                                            "Active Focus Gem • Earn Pts to Max Lv 5"
+                                                        selectedSpecimen.isMaxLevel ->
+                                                            "Use as Focus Gem (Max Lv 5)"
+                                                        else ->
+                                                            "Use as Focus Gem & Level to Max"
+                                                    },
+                                                    color = if (isSelectedEquipped) OpalMint else MonoPureWhite,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontFamily = PrecisionMono,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -979,7 +1311,10 @@ fun StatsTab(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         OpalFocusGemVisual(
                                             isSessionActive = false,
-                                            size = 28.dp
+                                            size = 28.dp,
+                                            tier = activeGem.tier,
+                                            growthLevel = activeGem.growthLevel,
+                                            showOrbitalHalo = false
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(

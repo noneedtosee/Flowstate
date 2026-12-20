@@ -3,6 +3,7 @@ package com.example.ui.lockdown
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -11,14 +12,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,51 +38,66 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.example.audio.ExternalMediaControllerBridge
+import com.example.audio.ExternalMediaState
 import com.example.compat.OreoCompat
 import com.example.data.OpalRepository
-import com.example.model.AmbientSoundscapeState
 import com.example.model.FocusProgressState
 import com.example.model.FocusSession
+import com.example.service.WhatsAppNotificationListenerService
 import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalFocusGemVisual
 import com.example.ui.components.OpalGlassSurface
@@ -106,6 +125,7 @@ import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class LockdownActivity : ComponentActivity() {
 
@@ -122,7 +142,6 @@ class LockdownActivity : ComponentActivity() {
             ApexFocusTheme {
                 val session by repository.focusSession.collectAsState()
                 val focusProgress by repository.focusProgress.collectAsState()
-                val soundscapeState by repository.soundscapeState.collectAsState()
                 val isPowerSaveMode by repository.isPowerSaveMode.collectAsState()
 
                 // Timer updates arrive from OpalRepository's screen-aware 1Hz ticker (no duplicate polling loop).
@@ -163,10 +182,8 @@ class LockdownActivity : ComponentActivity() {
                     LockdownActiveScreen(
                         session = session,
                         focusProgress = focusProgress,
-                        soundscapeState = soundscapeState,
                         isPowerSaveMode = isPowerSaveMode,
-                        onToggleSoundscape = { repository.toggleSoundscapePlayback() },
-                        onCycleSoundscapeTrack = { repository.cycleSoundscapeTrack() },
+                        onOpenChatGpt = { launchInstalledChatGptSafely() },
                         onEmergencyExit = {
                             exitLockTaskSafely()
                             repository.stopFocusSession()
@@ -175,6 +192,27 @@ class LockdownActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun launchInstalledChatGptSafely(): Boolean {
+        val launchIntent = try {
+            packageManager.getLaunchIntentForPackage(OpalRepository.CHATGPT_PACKAGE)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+
+        return try {
+            repository.grantLockdownStudyAccess(OpalRepository.CHATGPT_PACKAGE)
+            exitLockTaskSafely()
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+            true
+        } catch (e: Exception) {
+            Log.w("LockdownActivity", "Unable to launch ChatGPT app", e)
+            repository.clearLockdownStudyAccess()
+            enterLockTaskSafely()
+            false
         }
     }
 
@@ -188,6 +226,8 @@ class LockdownActivity : ComponentActivity() {
             return
         }
         if (session.isRunning && session.isLockdownMode && !session.isLockdownCompleted) {
+            repository.clearLockdownStudyAccess()
+            WhatsAppNotificationListenerService.requestRebindCompat(applicationContext)
             hideSystemBars()
             enterLockTaskSafely()
         }
@@ -277,17 +317,56 @@ class LockdownActivity : ComponentActivity() {
 private fun LockdownActiveScreen(
     session: FocusSession,
     focusProgress: FocusProgressState,
-    soundscapeState: AmbientSoundscapeState,
     isPowerSaveMode: Boolean,
-    onToggleSoundscape: () -> Unit,
-    onCycleSoundscapeTrack: () -> Unit,
+    onOpenChatGpt: () -> Boolean,
     onEmergencyExit: () -> Unit
 ) {
-    val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+    val activeGem = remember(focusProgress) { focusProgress.activeFocusGem() }
     var isHoldingExit by remember { mutableStateOf(false) }
     var holdProgress by remember { mutableFloatStateOf(0f) }
+    var chatGptNotInstalledBanner by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    val mediaFlow = remember(context) { ExternalMediaControllerBridge.observeMediaState(context) }
+    val observedMediaState by mediaFlow.collectAsState(
+        initial = ExternalMediaControllerBridge.readCurrentMediaState(context)
+    )
+    var actionOverrideState by remember { mutableStateOf<ExternalMediaState?>(null) }
+    LaunchedEffect(observedMediaState) {
+        actionOverrideState = null
+    }
+    val externalMediaState = actionOverrideState ?: observedMediaState
+
+    var asyncAlbumArt by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(externalMediaState.albumArtUri, externalMediaState.albumArt) {
+        asyncAlbumArt = if (externalMediaState.albumArt == null && externalMediaState.albumArtUri.isNotBlank()) {
+            ExternalMediaControllerBridge.loadArtworkBitmapFromUri(context, externalMediaState.albumArtUri)
+        } else {
+            null
+        }
+    }
+    val displayAlbumArt = externalMediaState.albumArt ?: asyncAlbumArt
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                WhatsAppNotificationListenerService.requestRebindCompat(context)
+                actionOverrideState = ExternalMediaControllerBridge.readCurrentMediaState(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(chatGptNotInstalledBanner) {
+        if (chatGptNotInstalledBanner) {
+            delay(3500L)
+            chatGptNotInstalledBanner = false
+        }
+    }
 
     val unlockTargetMillis = remember(session.stintEndTimeMillis, session.remainingSeconds) {
         if (session.stintEndTimeMillis > 0L) {
@@ -320,11 +399,16 @@ private fun LockdownActiveScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .testTag("lockdown_active_screen")
     ) {
+        val isCompactHeight = maxHeight < 680.dp
+        val dialBoxSize = if (isCompactHeight) 118.dp else 138.dp
+        val gemVisualSize = if (isCompactHeight) 86.dp else 102.dp
+        val timerFontSize = if (isCompactHeight) 42.sp else 48.sp
+
         OpalAuroraBackdrop(
             isSessionActive = true,
             isPowerSaveMode = isPowerSaveMode
@@ -335,7 +419,7 @@ private fun LockdownActiveScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 22.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -347,7 +431,7 @@ private fun LockdownActiveScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -366,7 +450,7 @@ private fun LockdownActiveScreen(
                     Text(
                         text = "Lockdown Active • ${session.mode.title}",
                         color = MonoPureWhite,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = EditorialSans
                     )
@@ -376,15 +460,15 @@ private fun LockdownActiveScreen(
             // Centered Floating 3D Gem + Tabular Countdown + Exact Unlock Clock
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 6.dp else 8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(176.dp)
+                    modifier = Modifier.size(dialBoxSize)
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val ringStroke = 3.2.dp.toPx()
+                        val ringStroke = 3.0.dp.toPx()
                         val sweep = (1f - session.progress).coerceIn(0f, 1f) * 360f
                         drawCircle(
                             color = MonoBorderHairline.copy(alpha = 0.65f),
@@ -408,17 +492,17 @@ private fun LockdownActiveScreen(
                     OpalFocusGemVisual(
                         isSessionActive = true,
                         isPowerSaveMode = isPowerSaveMode,
-                        size = 122.dp,
-                        showPedestal = true,
-                        tier = gemEvolution.tier,
-                        growthLevel = gemEvolution.growthLevel
+                        size = gemVisualSize,
+                        showPedestal = false,
+                        tier = activeGem.tier,
+                        growthLevel = activeGem.growthLevel
                     )
                 }
 
                 Text(
                     text = session.formattedRemaining,
                     color = MonoPureWhite,
-                    fontSize = 56.sp,
+                    fontSize = timerFontSize,
                     fontWeight = FontWeight.Black,
                     fontFamily = PrecisionMono,
                     letterSpacing = 2.sp,
@@ -499,120 +583,360 @@ private fun LockdownActiveScreen(
                 }
             }
 
-            // Bottom Sanctuary Dock: Shared Soundscape Play/Pause Pill + 3s Hold-to-Exit / Strict Seal
+            // Bottom Sanctuary Dock: My Music (Album Art + 5-Button Transport) + Open ChatGPT + Hold-to-Exit / Strict Seal
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                fun triggerMediaRefresh() {
+                    scope.launch {
+                        delay(180L)
+                        actionOverrideState = ExternalMediaControllerBridge.readCurrentMediaState(context)
+                    }
+                }
+
+                // Dedicated My Music Control Card: 52dp Album Cover + Track Metadata + 5-Button Transport
                 OpalGlassSurface(
                     elevated = true,
-                    highlighted = soundscapeState.isPlaying,
+                    highlighted = externalMediaState.isPlaying,
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lockdown_music_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // 52dp Rounded-Square Album Cover (with fallback vinyl/music icon)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (externalMediaState.isPlaying) {
+                                            OpalViolet.copy(alpha = 0.22f)
+                                        } else {
+                                            MonoSurfaceElevated
+                                        }
+                                    )
+                                    .border(
+                                        width = 0.75.dp,
+                                        brush = if (externalMediaState.isPlaying) {
+                                            OpalPrismLinearBrush
+                                        } else {
+                                            OpalSpecularBorderBrush
+                                        },
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .testTag("lockdown_music_album_art")
+                            ) {
+                                if (displayAlbumArt != null) {
+                                    Image(
+                                        bitmap = displayAlbumArt,
+                                        contentDescription = "Album Cover",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = "Album Cover Placeholder",
+                                        tint = if (externalMediaState.isPlaying) OpalViolet else MonoSilver,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = externalMediaState.displayTitle,
+                                        color = MonoPureWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = EditorialSans,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (!externalMediaState.hasNotificationAccess) {
+                                        Surface(
+                                            color = MonoSurfaceElevated,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(0.55.dp, OpalSpecularBorderBrush),
+                                            modifier = Modifier
+                                                .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    try {
+                                                        context.startActivity(
+                                                            OreoCompat.getNotificationListenerSettingsIntent()
+                                                        )
+                                                    } catch (_: Exception) {
+                                                    }
+                                                }
+                                                .testTag("lockdown_music_access_pill")
+                                        ) {
+                                            Text(
+                                                text = "TRACK INFO",
+                                                color = AccentTeal,
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = PrecisionMono,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = externalMediaState.displaySubtitle,
+                                    color = if (externalMediaState.isPlaying) AccentTeal else MonoSilver,
+                                    fontSize = 11.sp,
+                                    fontFamily = EditorialSans,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // 5-Button Transport Bar: Previous | -10s Rewind | Play/Pause | +10s Forward | Next
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .opalSpringClickable(shape = CircleShape) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        actionOverrideState = ExternalMediaControllerBridge.skipToPrevious(context)
+                                        triggerMediaRefresh()
+                                    }
+                                    .testTag("lockdown_music_prev")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipPrevious,
+                                    contentDescription = "Previous Track",
+                                    tint = MonoPureWhite,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .opalSpringClickable(shape = CircleShape) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        actionOverrideState = ExternalMediaControllerBridge.rewind10Seconds(context)
+                                        triggerMediaRefresh()
+                                    }
+                                    .testTag("lockdown_music_rewind_10")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Replay10,
+                                    contentDescription = "Rewind 10 Seconds",
+                                    tint = MonoPureWhite,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (externalMediaState.isPlaying) {
+                                            AccentTealSoft
+                                        } else {
+                                            MonoSurfaceElevated
+                                        }
+                                    )
+                                    .border(
+                                        width = 0.75.dp,
+                                        brush = if (externalMediaState.isPlaying) {
+                                            OpalActiveBorderBrush
+                                        } else {
+                                            OpalSpecularBorderBrush
+                                        },
+                                        shape = CircleShape
+                                    )
+                                    .opalSpringClickable(shape = CircleShape) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        actionOverrideState = ExternalMediaControllerBridge.togglePlayPause(context)
+                                        triggerMediaRefresh()
+                                    }
+                                    .testTag("lockdown_music_play_pause")
+                            ) {
+                                Icon(
+                                    imageVector = if (externalMediaState.isPlaying) {
+                                        Icons.Default.Pause
+                                    } else {
+                                        Icons.Default.PlayArrow
+                                    },
+                                    contentDescription = if (externalMediaState.isPlaying) {
+                                        "Pause Music"
+                                    } else {
+                                        "Play Music"
+                                    },
+                                    tint = if (externalMediaState.isPlaying) AccentTeal else MonoPureWhite,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .opalSpringClickable(shape = CircleShape) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        actionOverrideState = ExternalMediaControllerBridge.forward10Seconds(context)
+                                        triggerMediaRefresh()
+                                    }
+                                    .testTag("lockdown_music_forward_10")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Forward10,
+                                    contentDescription = "Forward 10 Seconds",
+                                    tint = MonoPureWhite,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .opalSpringClickable(shape = CircleShape) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        actionOverrideState = ExternalMediaControllerBridge.skipToNext(context)
+                                        triggerMediaRefresh()
+                                    }
+                                    .testTag("lockdown_music_next")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = "Next Track",
+                                    tint = MonoPureWhite,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Dedicated ChatGPT Study Launcher (Installed App Only)
+                OpalGlassSurface(
+                    elevated = true,
+                    highlighted = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .opalSpringClickable(shape = RoundedCornerShape(16.dp)) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val launched = onOpenChatGpt()
+                            if (!launched) {
+                                chatGptNotInstalledBanner = true
+                            }
+                        }
+                        .testTag("lockdown_open_chatgpt_button")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleSoundscape()
-                                }
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                .testTag("lockdown_soundscape_toggle")
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated)
-                                    .border(
-                                        width = 0.65.dp,
-                                        brush = if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                        shape = CircleShape
-                                    )
+                                    .background(AccentTealSoft)
+                                    .border(0.65.dp, OpalActiveBorderBrush, CircleShape)
                             ) {
                                 Icon(
-                                    imageVector = if (soundscapeState.isPlaying) {
-                                        Icons.Default.Pause
-                                    } else {
-                                        Icons.Default.PlayArrow
-                                    },
-                                    contentDescription = if (soundscapeState.isPlaying) {
-                                        "Pause Soundscape"
-                                    } else {
-                                        "Play Soundscape"
-                                    },
-                                    tint = if (soundscapeState.isPlaying) AccentTeal else MonoPureWhite,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "Open ChatGPT",
+                                    tint = OpalMint,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-
                             Spacer(modifier = Modifier.width(10.dp))
-
                             Column {
                                 Text(
-                                    text = soundscapeState.selectedTrack.title,
+                                    text = "Open ChatGPT",
                                     color = MonoPureWhite,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = EditorialSans
                                 )
                                 Text(
-                                    text = if (soundscapeState.isPlaying) "Soundscape Playing" else "Tap to play ambient sound",
-                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
-                                    fontSize = 11.sp,
-                                    fontFamily = EditorialSans
+                                    text = "Study reference • Other apps stay locked",
+                                    color = MonoSilver,
+                                    fontSize = 10.sp,
+                                    fontFamily = EditorialSans,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-
                         Surface(
-                            color = if (soundscapeState.isPlaying) AccentTealSoft else MonoSurfaceElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                0.65.dp,
-                                if (soundscapeState.isPlaying) OpalActiveBorderBrush else OpalSpecularBorderBrush
-                            ),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .opalSpringClickable(shape = RoundedCornerShape(12.dp)) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCycleSoundscapeTrack()
-                                }
-                                .testTag("lockdown_soundscape_next")
+                            color = MonoSurfaceElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.55.dp, OpalActiveBorderBrush)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = "Cycle Soundscape Track",
-                                    tint = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = soundscapeState.selectedTrack.badge,
-                                    color = if (soundscapeState.isPlaying) AccentTeal else MonoSilver,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = PrecisionMono
-                                )
-                            }
+                            Text(
+                                text = "STUDY PASS",
+                                color = OpalMint,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
+                }
+
+                AnimatedVisibility(visible = chatGptNotInstalledBanner) {
+                    Text(
+                        text = "ChatGPT app is not installed on this device.",
+                        color = AccentAmber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lockdown_chatgpt_missing_banner")
+                    )
                 }
 
                 if (session.isDeepFocus) {
@@ -770,7 +1094,7 @@ private fun LockdownCompletedScreen(
                 }
             }
 
-            val completedGem = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+            val completedGem = remember(focusProgress) { focusProgress.activeFocusGem() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -779,7 +1103,7 @@ private fun LockdownCompletedScreen(
                     isSessionActive = true,
                     isPowerSaveMode = isPowerSaveMode,
                     size = 136.dp,
-                    showPedestal = true,
+                    showPedestal = false,
                     tier = completedGem.tier,
                     growthLevel = completedGem.growthLevel
                 )

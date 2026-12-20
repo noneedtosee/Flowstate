@@ -45,6 +45,7 @@ internal data class SessionNotificationSignature(
     val isLockdownCompleted: Boolean,
     val lockdownReleasedForCall: Boolean,
     val lockdownReleasedForWhatsApp: Boolean,
+    val lockdownStudyPackage: String?,
     val modeTitle: String,
     val sessionName: String,
     val lastEarnedPoints: Int,
@@ -88,7 +89,7 @@ class OpalBlockerService : Service() {
                     cancelStintWakeAlarm()
                     repository.setScreenInteractive(true)
                     val s = repository.focusSession.value
-                    if ((s.isRunning && !s.isPaused && s.isLockdownMode) ||
+                    if ((s.isRunning && !s.isPaused && s.isLockdownMode && s.lockdownStudyPackage == null) ||
                         s.isLockdownCompleted
                     ) {
                         launchLockdownActivity()
@@ -469,6 +470,8 @@ class OpalBlockerService : Service() {
             session.isRunning && session.isPaused -> "PAUSED • ${session.formattedRemaining} REMAINING"
             session.lockdownReleasedForCall -> "CALL DETECTED • LOCKDOWN OFF"
             session.lockdownReleasedForWhatsApp -> "WHATSAPP MSG • LOCKDOWN OFF"
+            session.isRunning && session.isLockdownMode && !session.lockdownStudyPackage.isNullOrBlank() ->
+                "CHATGPT STUDY PASS • LOCKDOWN ARMED"
             session.isRunning && session.isLockdownMode -> "LOCKDOWN ACTIVE • ${session.mode.title.uppercase()}"
             session.isRunning -> "FOCUS SESSION • ${session.mode.title.uppercase()}"
             else -> "Flowstate Protection Active"
@@ -479,6 +482,8 @@ class OpalBlockerService : Service() {
             session.isRunning && session.isPaused -> "${session.sessionName} paused to preserve focus & battery."
             session.lockdownReleasedForCall -> "Lockdown disabled for your incoming call so you can check other apps."
             session.lockdownReleasedForWhatsApp -> "Lockdown disabled for your WhatsApp notification so you can check it."
+            session.isRunning && session.isLockdownMode && !session.lockdownStudyPackage.isNullOrBlank() ->
+                "Studying in ChatGPT. Other apps stay blocked — tap to return to Lockdown."
             session.isRunning && session.isLockdownMode -> "${session.sessionName} locked until countdown finishes."
             session.isRunning -> "${session.sessionName} active • Eco timer mode."
             else -> "App Shield is monitoring distracting app launches and scheduled blocks."
@@ -671,6 +676,7 @@ class OpalBlockerService : Service() {
                 isLockdownCompleted = session.isLockdownCompleted,
                 lockdownReleasedForCall = session.lockdownReleasedForCall,
                 lockdownReleasedForWhatsApp = session.lockdownReleasedForWhatsApp,
+                lockdownStudyPackage = session.lockdownStudyPackage,
                 modeTitle = session.mode.title,
                 sessionName = session.sessionName,
                 lastEarnedPoints = session.lastEarnedPoints,

@@ -5,17 +5,19 @@ import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.MathSolutionVerifier
 import com.example.cloud.CloudRestorePayload
 import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
+import com.example.data.MathQuestionBankRepository
 import com.example.data.OpalRepository
 import com.example.engine.BlockDecision
-import com.example.model.AmbientSoundscapeState
 import com.example.model.AppItem
 import com.example.model.AppScreenTimeDailyEntry
 import com.example.model.AppUnlockReasonLog
 import com.example.model.BreathPattern
 import com.example.model.BreathPhase
+import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.model.DailyDeviceScreenTimeEntry
 import com.example.model.DailyIntentionEntry
 import com.example.model.DailyScreenTimeStats
@@ -27,15 +29,19 @@ import com.example.model.FocusTimerHistoryEntry
 import com.example.model.GuidedBreathState
 import com.example.model.HistoryDateSortOrder
 import com.example.model.IntentionMood
+import com.example.model.MAX_MATH_PHOTOS_PER_SUBMISSION
+import com.example.model.MathVerificationUiState
 import com.example.model.OnboardingState
 import com.example.model.Routine
 import com.example.model.SessionMode
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
-import com.example.model.SoundscapeTrack
+import com.example.model.ShieldStudyChallengeState
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.service.OpalBlockerService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,15 +82,21 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val todayIntention: StateFlow<DailyIntentionEntry> = repository.todayIntention
     val dailyIntentionHistory: StateFlow<List<DailyIntentionEntry>> = repository.dailyIntentionHistory
 
+    private val mathBankRepository by lazy { MathQuestionBankRepository.getInstance(application) }
+    private val mathSolutionVerifier by lazy { MathSolutionVerifier(application) }
+
+    private val _shieldStudyChallenge = MutableStateFlow<ShieldStudyChallengeState?>(null)
+    val shieldStudyChallenge: StateFlow<ShieldStudyChallengeState?> = _shieldStudyChallenge.asStateFlow()
+    private var mathVerifyJob: Job? = null
+
     private val _breathState = MutableStateFlow(GuidedBreathState())
     val breathState: StateFlow<GuidedBreathState> = _breathState.asStateFlow()
     private var breathJob: Job? = null
 
-    val soundscapeState: StateFlow<AmbientSoundscapeState> = repository.soundscapeState
-
     override fun onCleared() {
         super.onCleared()
         breathJob?.cancel()
+        mathVerifyJob?.cancel()
     }
 
     fun refreshPermissions() {
@@ -129,6 +141,14 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
         repository.awardFocusPoints(points, title, "GOAL")
     }
 
+    fun captureAsteroid(): Int {
+        return repository.captureAsteroid()
+    }
+
+    fun equipCapturedAsteroid(asteroidId: String?) {
+        repository.equipCapturedAsteroid(asteroidId)
+    }
+
     fun startBlockerService() {
         try {
             val intent = Intent(getApplication(), OpalBlockerService::class.java)
@@ -140,6 +160,185 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleAppBlocked(packageName: String) {
         repository.toggleAppBlocked(packageName)
+    }
+
+    fun requestToggleAppBlocked(packageName: String) {
+        val targetApp = repository.apps.value.firstOrNull { it.packageName == packageName } ?: return
+        if (!targetApp.isBlocked) {
+            // Turning protection ON is always instant
+            repository.toggleAppBlocked(packageName)
+            return
+        }
+        // Turning protection OFF without using a day pass triggers a random Class 10 Maths challenge
+        repository.ensureDailyRollover()
+        val question = mathBankRepository.drawNextRandomQuestion(
+            excludeId = _shieldStudyChallenge.value?.currentQuestion?.id
+        )
+        val progress = repository.focusProgress.value
+        _shieldStudyChallenge.value = ShieldStudyChallengeState(
+            targetApp = targetApp,
+            currentQuestion = question,
+            attachedPhotoUris = emptyList(),
+            verificationState = MathVerificationUiState.Idle,
+            solvedTotalCount = mathBankRepository.getSolvedCount(),
+            totalBankQuestions = mathBankRepository.getAllQuestions().size,
+            emergencyOverridesRemainingToday = progress.remainingEmergencyOverridesToday,
+            maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+            dailyBreakPassesRemaining = progress.emergencySnoozePasses
+        )
+    }
+
+    fun attachChallengePhotos(newUriStrings: List<String>) {
+        val current = _shieldStudyChallenge.value ?: return
+        if (current.verificationState is MathVerificationUiState.Analyzing) return
+        val merged = (current.attachedPhotoUris + newUriStrings)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_MATH_PHOTOS_PER_SUBMISSION)
+        _shieldStudyChallenge.value = current.copy(
+            attachedPhotoUris = merged,
+            verificationState = if (current.verificationState is MathVerificationUiState.Verified) {
+                current.verificationState
+            } else {
+                MathVerificationUiState.Idle
+            }
+        )
+    }
+
+    fun removeChallengePhoto(uriString: String) {
+        val current = _shieldStudyChallenge.value ?: return
+        if (current.verificationState is MathVerificationUiState.Analyzing) return
+        _shieldStudyChallenge.value = current.copy(
+            attachedPhotoUris = current.attachedPhotoUris.filterNot { it == uriString },
+            verificationState = MathVerificationUiState.Idle
+        )
+    }
+
+    fun swapChallengeQuestion() {
+        val current = _shieldStudyChallenge.value ?: return
+        if (current.verificationState is MathVerificationUiState.Analyzing) return
+        val nextQ = mathBankRepository.swapRandomQuestion(current.currentQuestion.id)
+        _shieldStudyChallenge.value = current.copy(
+            currentQuestion = nextQ,
+            attachedPhotoUris = emptyList(),
+            verificationState = MathVerificationUiState.Idle
+        )
+    }
+
+    fun submitMathSolutionForVerification() {
+        val current = _shieldStudyChallenge.value ?: return
+        if (current.attachedPhotoUris.isEmpty() || current.verificationState is MathVerificationUiState.Analyzing) {
+            return
+        }
+        mathVerifyJob?.cancel()
+        _shieldStudyChallenge.value = current.copy(
+            verificationState = MathVerificationUiState.Analyzing
+        )
+        mathVerifyJob = viewModelScope.launch {
+            try {
+                val result = mathSolutionVerifier.verifyHandwrittenSolution(
+                    question = current.currentQuestion,
+                    photoUriStrings = current.attachedPhotoUris
+                )
+                val latest = _shieldStudyChallenge.value ?: return@launch
+                if (result.isVerified) {
+                    repository.disableShieldViaMathStudy(
+                        packageName = latest.targetApp.packageName,
+                        questionId = latest.currentQuestion.id
+                    )
+                    _shieldStudyChallenge.value = latest.copy(
+                        verificationState = MathVerificationUiState.Verified(
+                            stepsSummary = result.stepsSummary,
+                            feedbackMessage = result.feedbackMessage
+                        ),
+                        solvedTotalCount = mathBankRepository.getSolvedCount()
+                    )
+                } else {
+                    _shieldStudyChallenge.value = latest.copy(
+                        verificationState = MathVerificationUiState.NeedsRevision(
+                            feedbackMessage = result.feedbackMessage,
+                            hint = result.hintForNextTry,
+                            matchesQuestion = result.matchesAssignedQuestion
+                        )
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Math verification timed out", e)
+                val latest = _shieldStudyChallenge.value ?: return@launch
+                _shieldStudyChallenge.value = latest.copy(
+                    verificationState = MathVerificationUiState.Error(
+                        "Verification timed out. Check your internet connection and try again."
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Math verification failed", e)
+                val latest = _shieldStudyChallenge.value ?: return@launch
+                _shieldStudyChallenge.value = latest.copy(
+                    verificationState = MathVerificationUiState.Error(
+                        e.localizedMessage ?: "Unable to verify your solution photo right now."
+                    )
+                )
+            }
+        }
+    }
+
+    fun confirmEmergencyShieldOverride(reason: String): Boolean {
+        val current = _shieldStudyChallenge.value ?: return false
+        val succeeded = repository.disableShieldViaEmergencyOverride(
+            packageName = current.targetApp.packageName,
+            reason = reason
+        )
+        if (succeeded) {
+            mathVerifyJob?.cancel()
+            _shieldStudyChallenge.value = null
+            return true
+        }
+        val progress = repository.focusProgress.value
+        _shieldStudyChallenge.value = current.copy(
+            emergencyOverridesRemainingToday = progress.remainingEmergencyOverridesToday
+        )
+        return false
+    }
+
+    fun confirmEmergencyOverrideFromBlocker(packageName: String, reason: String): Boolean {
+        return repository.disableShieldViaEmergencyOverride(
+            packageName = packageName,
+            reason = reason
+        )
+    }
+
+    fun useDailyBreakPassInsteadOfShieldOff(minutes: Int = 5): Boolean {
+        val current = _shieldStudyChallenge.value ?: return false
+        val granted = repository.grantTemporaryUnlockDuration(
+            packageName = current.targetApp.packageName,
+            durationMillis = minutes.coerceIn(1, 60) * 60_000L,
+            reason = "Day Pass (Kept Shield Active)",
+            loggedMinutes = minutes.coerceIn(1, 60),
+            fromInAppSimulation = false
+        )
+        if (granted) {
+            mathVerifyJob?.cancel()
+            _shieldStudyChallenge.value = null
+        } else {
+            val progress = repository.focusProgress.value
+            _shieldStudyChallenge.value = current.copy(
+                dailyBreakPassesRemaining = progress.emergencySnoozePasses
+            )
+        }
+        return granted
+    }
+
+    fun dismissShieldStudyChallenge() {
+        val current = _shieldStudyChallenge.value
+        mathVerifyJob?.cancel()
+        mathVerifyJob = null
+        _shieldStudyChallenge.value = null
+        if (current != null && current.verificationState !is MathVerificationUiState.Verified) {
+            repository.enforceAppShieldLocked(current.targetApp.packageName)
+        }
     }
 
     fun setAppDailyLimit(packageName: String, limitMinutes: Int) {
@@ -357,23 +556,5 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
             phaseRemainingSeconds = 0,
             phaseProgress = 0f
         )
-    }
-
-    // --- Synthesized Ambient Focus Soundscapes ---
-
-    fun selectSoundscapeTrack(track: SoundscapeTrack) {
-        repository.selectSoundscapeTrack(track)
-    }
-
-    fun toggleSoundscapePlayback() {
-        repository.toggleSoundscapePlayback()
-    }
-
-    fun setSoundscapeVolume(volume: Float) {
-        repository.setSoundscapeVolume(volume)
-    }
-
-    fun setSoundscapeSyncWithSession(sync: Boolean) {
-        repository.setSoundscapeSyncWithSession(sync)
     }
 }

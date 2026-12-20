@@ -84,7 +84,7 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
-    // implementation(libs.firebase.ai)
+    implementation(libs.firebase.ai)
     implementation(libs.firebase.appcheck.recaptcha)
     implementation(libs.firebase.appcheck.debug)
 

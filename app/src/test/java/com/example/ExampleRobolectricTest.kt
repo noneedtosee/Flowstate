@@ -1,11 +1,14 @@
 package com.example
 
+import android.content.Context
 import android.media.AudioManager
 import android.telephony.TelephonyManager
+import com.example.audio.ExternalMediaControllerBridge
 import com.example.data.OpalRepository
 import com.example.engine.AppBlockerEngine
 import com.example.model.AppCategory
 import com.example.model.AppItem
+import com.example.model.CrystalCutShape
 import com.example.model.DailyScreenTimeStats
 import com.example.model.DistractingAppDailyUsage
 import com.example.model.FocusIntensity
@@ -18,14 +21,18 @@ import com.example.model.Routine
 import com.example.model.RoutineCategory
 import com.example.model.RoutineDifficulty
 import com.example.model.SessionMode
+import com.example.model.computeAsteroidProximity
 import com.example.model.computeScreenTimeAverages
+import com.example.model.currentLocalDateKey
 import com.example.model.groupAndSortDistractingUsage
 import com.example.model.groupAndSortFocusHistory
 import com.example.model.summarizeFocusHistory
+import com.example.service.OpalBlockerService
 import com.example.ui.components.ApexNavDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1760,7 +1767,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun testHeroReplacementIntentionSoundscapeAndBreath() {
+    fun testHeroReplacementIntentionAndBreath() {
         // 1. Verify Opal 3-tab primary navigation structure and route mappings
         val primaryTabs = com.example.ui.components.OpalPrimaryTab.values().map { it.name }
         assertEquals(listOf("HOME", "BLOCKS", "PROFILE"), primaryTabs)
@@ -1790,91 +1797,28 @@ class ExampleRobolectricTest {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("apex_intentions_prefs", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
-        context.getSharedPreferences("apex_soundscape_prefs", android.content.Context.MODE_PRIVATE)
-            .edit().clear().commit()
 
         val repo = OpalRepository.getInstance(context)
         val now = System.currentTimeMillis()
         repo.saveTodayIntention(
-            intentionText = "Ship Flowstate Intentions & Soundscapes",
+            intentionText = "Ship Flowstate Intentions & Breath",
             mood = com.example.model.IntentionMood.LOCKED_IN,
             reflectionText = "Stayed off social feeds all morning",
             nowMillis = now
         )
-        assertEquals("Ship Flowstate Intentions & Soundscapes", repo.todayIntention.value.intentionText)
+        assertEquals("Ship Flowstate Intentions & Breath", repo.todayIntention.value.intentionText)
         assertEquals(com.example.model.IntentionMood.LOCKED_IN, repo.todayIntention.value.mood)
         assertTrue(repo.todayIntention.value.hasIntention)
         assertTrue(repo.todayIntention.value.hasReflection)
 
-        // 3. Verify Soundscape preferences persistence
-        repo.updateSoundscapePreferences(
-            com.example.model.AmbientSoundscapeState(
-                selectedTrack = com.example.model.SoundscapeTrack.OBSIDIAN_DRONE,
-                isPlaying = true,
-                volume = 0.72f,
-                syncWithFocusSession = false
-            )
-        )
-
         OpalRepository.resetForTests()
         val reloaded = OpalRepository.getInstance(context)
-        assertEquals("Ship Flowstate Intentions & Soundscapes", reloaded.todayIntention.value.intentionText)
+        assertEquals("Ship Flowstate Intentions & Breath", reloaded.todayIntention.value.intentionText)
         assertEquals(com.example.model.IntentionMood.LOCKED_IN, reloaded.todayIntention.value.mood)
-        assertEquals(
-            com.example.model.SoundscapeTrack.OBSIDIAN_DRONE,
-            reloaded.soundscapePreferences.value.selectedTrack
-        )
-        assertEquals(0.72f, reloaded.soundscapePreferences.value.volume, 0.01f)
-        assertFalse(reloaded.soundscapePreferences.value.syncWithFocusSession)
 
-        // 4. Verify Guided Breath cadences
+        // 3. Verify Guided Breath cadences
         assertEquals(16, com.example.model.BreathPattern.BOX_4_4_4_4.cycleTotalSeconds)
         assertEquals(19, com.example.model.BreathPattern.CALM_4_7_8.cycleTotalSeconds)
-
-        OpalRepository.resetForTests()
-    }
-
-    @Test
-    fun testSharedSoundscapeRuntimeAndFocusSessionSync() {
-        OpalRepository.resetForTests()
-        val context = RuntimeEnvironment.getApplication()
-        context.getSharedPreferences("apex_soundscape_prefs", android.content.Context.MODE_PRIVATE)
-            .edit().clear().commit()
-
-        val repo = OpalRepository.getInstance(context)
-        assertFalse(repo.soundscapeState.value.isPlaying)
-        assertTrue(repo.soundscapeState.value.syncWithFocusSession)
-
-        // Cycling soundscape track advances smoothly across all tracks
-        val initialTrack = repo.soundscapeState.value.selectedTrack
-        repo.cycleSoundscapeTrack()
-        val secondTrack = repo.soundscapeState.value.selectedTrack
-        assertTrue(initialTrack != secondTrack)
-
-        // Starting Focus Session auto-starts synced soundscape, pausing pauses it, resuming restarts it, stopping stops it
-        repo.startFocusSession(
-            durationMinutes = 32,
-            mode = SessionMode.DEEP_WORK,
-            isDeepFocus = false,
-            isLockdownMode = true
-        )
-        assertEquals(32, repo.focusSession.value.durationMinutes)
-        assertTrue(repo.soundscapeState.value.isPlaying)
-
-        repo.pauseFocusSession()
-        assertFalse(repo.soundscapeState.value.isPlaying)
-
-        repo.resumeFocusSession()
-        assertTrue(repo.soundscapeState.value.isPlaying)
-
-        // Toggling directly during active session (e.g. from Lockdown Mode pill) updates shared state cleanly
-        repo.toggleSoundscapePlayback()
-        assertFalse(repo.soundscapeState.value.isPlaying)
-        repo.toggleSoundscapePlayback()
-        assertTrue(repo.soundscapeState.value.isPlaying)
-
-        repo.stopFocusSession()
-        assertFalse(repo.soundscapeState.value.isPlaying)
 
         OpalRepository.resetForTests()
     }
@@ -2061,21 +2005,488 @@ class ExampleRobolectricTest {
         assertEquals(FocusTier.MASTER, fourthGem.tier)
         assertEquals(3, fourthGem.growthLevel)
 
-        // Final Gem (Iridescent Opal) at 1500+ grows through Lv 1..5 until mastered at 2250+
+        // Fifth Gem (Iridescent Opal) at 1500+ transitions into Solar Citrine at 1900+
         val apexLvl1 = FocusProgressState(careerPoints = 1500).gemEvolution()
         assertEquals(FocusTier.APEX, apexLvl1.tier)
         assertEquals("Iridescent Opal", apexLvl1.tier.gemName)
         assertEquals(1, apexLvl1.growthLevel)
-        assertTrue(apexLvl1.isAllUnlocked)
+        assertEquals(FocusTier.SOLAR_CITRINE, apexLvl1.nextGemTier)
+        assertFalse(apexLvl1.isAllUnlocked)
         assertFalse(apexLvl1.isMaxedOut)
 
-        val apexMax = FocusProgressState(careerPoints = 2300).gemEvolution()
-        assertEquals(FocusTier.APEX, apexMax.tier)
-        assertEquals(5, apexMax.growthLevel)
-        assertTrue(apexMax.isAllUnlocked)
-        assertTrue(apexMax.isMaxedOut)
-        assertEquals(0, apexMax.pointsToNextLevel)
+        val solarCitrine = FocusProgressState(careerPoints = 1900).gemEvolution()
+        assertEquals(FocusTier.SOLAR_CITRINE, solarCitrine.tier)
+        assertEquals(1, solarCitrine.growthLevel)
+
+        // Final 18th Gem (Astral Diamond) at 10600+ grows through Lv 1..5 until mastered at 11600+
+        val astralLvl1 = FocusProgressState(careerPoints = 10600).gemEvolution()
+        assertEquals(FocusTier.ASTRAL_DIAMOND, astralLvl1.tier)
+        assertEquals("Astral Diamond", astralLvl1.tier.gemName)
+        assertEquals(1, astralLvl1.growthLevel)
+        assertTrue(astralLvl1.isAllUnlocked)
+        assertFalse(astralLvl1.isMaxedOut)
+
+        val astralMax = FocusProgressState(careerPoints = 11650).gemEvolution()
+        assertEquals(FocusTier.ASTRAL_DIAMOND, astralMax.tier)
+        assertEquals(5, astralMax.growthLevel)
+        assertTrue(astralMax.isAllUnlocked)
+        assertTrue(astralMax.isMaxedOut)
+        assertEquals(0, astralMax.pointsToNextLevel)
+    }
+
+    @Test
+    fun testAsteroidProximityCaptureCabinetEquipAndMaxLeveling() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        OpalRepository.resetForTests()
+        val repo = OpalRepository.getInstance(context)
+
+        val day1Millis = 1_765_353_600_000L // Dec 10, 2025 08:00 UTC
+        val day2Millis = day1Millis + 86_400_000L
+
+        // 1. Proximity scaling increases as Focus Score climbs toward 97+ and 99+
+        val deepOrbit = computeAsteroidProximity(45, repo.focusProgress.value, day1Millis)
+        val approaching = computeAsteroidProximity(88, repo.focusProgress.value, day1Millis)
+        val ready97 = computeAsteroidProximity(97, repo.focusProgress.value, day1Millis)
+        val overdrive99 = computeAsteroidProximity(99, repo.focusProgress.value, day1Millis)
+
+        assertTrue(approaching.asteroidScale > deepOrbit.asteroidScale)
+        assertTrue(ready97.asteroidScale > approaching.asteroidScale)
+        assertTrue(overdrive99.asteroidScale >= ready97.asteroidScale)
+        assertFalse(deepOrbit.canCapture)
+        assertFalse(approaching.canCapture)
+        assertTrue(ready97.canCapture)
+        assertEquals(35, ready97.rewardPoints)
+        assertEquals(0, ready97.bonusPoints)
+        assertTrue(overdrive99.canCapture)
+        assertTrue(overdrive99.isOverdriveBonus)
+        assertEquals(60, overdrive99.rewardPoints)
+        assertEquals(25, overdrive99.bonusPoints)
+
+        // 2. Capture blocked below 97
+        assertEquals(0, repo.captureAsteroid(focusScore = 96, nowMillis = day1Millis))
+        assertTrue(repo.focusProgress.value.capturedAsteroids.isEmpty())
+
+        // 3. Capture at 97 locks specimen in Milestone Cabinet with date & score and awards +35 pts
+        val ptsDay1 = repo.captureAsteroid(focusScore = 97, nowMillis = day1Millis)
+        assertEquals(35, ptsDay1)
+        assertEquals(35, repo.focusProgress.value.careerPoints)
+        assertTrue(repo.focusProgress.value.hasCapturedAsteroidToday(day1Millis))
+        assertEquals(1, repo.focusProgress.value.capturedAsteroids.size)
+
+        val firstCaptured = repo.focusProgress.value.capturedAsteroids.first()
+        assertEquals(97, firstCaptured.capturedFocusScore)
+        assertFalse(firstCaptured.isOverdriveCapture)
+        assertEquals(currentLocalDateKey(day1Millis), firstCaptured.capturedDateKey)
+        assertEquals(1, firstCaptured.growthLevel)
+
+        // Duplicate capture on same day is blocked
+        assertEquals(0, repo.captureAsteroid(focusScore = 99, nowMillis = day1Millis + 3_600_000L))
+
+        // 4. Next calendar day allows capturing at 99+ Overdrive (+60 pts)
+        val ptsDay2 = repo.captureAsteroid(focusScore = 99, nowMillis = day2Millis)
+        assertEquals(60, ptsDay2)
+        assertEquals(95, repo.focusProgress.value.careerPoints)
+        assertEquals(2, repo.focusProgress.value.capturedAsteroids.size)
+        val overdriveCaptured = repo.focusProgress.value.capturedAsteroids.first()
+        assertEquals(99, overdriveCaptured.capturedFocusScore)
+        assertTrue(overdriveCaptured.isOverdriveCapture)
+
+        // 5. Equipping a captured asteroid from the Milestone Cabinet uses it as active Focus Gem & maxes its level
+        repo.equipCapturedAsteroid(firstCaptured.id, nowMillis = day2Millis)
+        assertEquals(firstCaptured.id, repo.focusProgress.value.equippedAsteroidId)
+        assertEquals(firstCaptured.id, repo.focusProgress.value.activeFocusGem().equippedAsteroid?.id)
+        assertEquals(1, repo.focusProgress.value.activeFocusGem().growthLevel)
+
+        // Awarding Focus Points levels the equipped specimen up to Max Lv 5/5 (120 pts)
+        repo.awardFocusPoints(60, "Deep Focus Session", "SESSION", day2Millis + 1_000L)
+        assertEquals(3, repo.focusProgress.value.activeFocusGem().growthLevel)
+        repo.awardFocusPoints(90, "Mastery Focus Block", "SESSION", day2Millis + 2_000L)
+        val maxedActive = repo.focusProgress.value.activeFocusGem()
+        assertEquals(5, maxedActive.growthLevel)
+        assertTrue(maxedActive.isMaxedOut)
+        assertEquals(0, maxedActive.pointsToNextLevel)
+
+        // 6. Vaulted specimens & equipped Focus Gem persist cleanly across repository reload
+        OpalRepository.resetForTests()
+        val reloaded = OpalRepository.getInstance(context)
+        assertEquals(2, reloaded.focusProgress.value.capturedAsteroids.size)
+        assertEquals(firstCaptured.id, reloaded.focusProgress.value.equippedAsteroidId)
+        assertEquals(5, reloaded.focusProgress.value.activeFocusGem().growthLevel)
+        assertTrue(reloaded.focusProgress.value.activeFocusGem().isMaxedOut)
+
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testEighteenGemsUniqueCutsAndExternalMediaFallback() {
+        val tiers = FocusTier.values()
+        assertTrue(tiers.size > 15)
+        assertEquals(18, tiers.size)
+
+        // Every mineral gem has a unique name, unique Lv 5 True Form crystal silhouette, and ascending threshold
+        assertEquals(18, tiers.map { it.gemName }.toSet().size)
+        assertEquals(18, tiers.map { it.cutShape }.toSet().size)
+        assertEquals(CrystalCutShape.values().size, tiers.size)
+        for (i in 1 until tiers.size) {
+            assertTrue(tiers[i].thresholdPoints > tiers[i - 1].thresholdPoints)
+        }
+
+        // ExternalMediaControllerBridge safely degrades to AudioManager fallback on Android 8+ / Robolectric
+        val context = RuntimeEnvironment.getApplication()
+        val initial = ExternalMediaControllerBridge.readCurrentMediaState(context)
+        assertEquals("My Music", initial.displayTitle)
+        assertFalse(initial.hasNotificationAccess)
+
+        // Transport dispatches never throw when notification listener / media sessions are absent
+        val afterToggle = ExternalMediaControllerBridge.togglePlayPause(context)
+        val afterNext = ExternalMediaControllerBridge.skipToNext(context)
+        val afterPrev = ExternalMediaControllerBridge.skipToPrevious(context)
+        val afterRewind = ExternalMediaControllerBridge.rewind10Seconds(context)
+        val afterForward = ExternalMediaControllerBridge.forward10Seconds(context)
+        assertNotNull(afterToggle)
+        assertNotNull(afterNext)
+        assertNotNull(afterPrev)
+        assertNotNull(afterRewind)
+        assertNotNull(afterForward)
+    }
+
+    @Test
+    fun testExternalMediaSeekCalculationsAndPositionExtrapolation() {
+        // Extrapolation advances when playing and freezes when paused
+        assertEquals(
+            15_000L,
+            ExternalMediaControllerBridge.computeExtrapolatedPositionMs(
+                basePositionMs = 10_000L,
+                playbackSpeed = 1.0f,
+                lastUpdateElapsedMs = 1_000L,
+                isPlaying = true,
+                nowElapsedMs = 6_000L
+            )
+        )
+        assertEquals(
+            20_000L,
+            ExternalMediaControllerBridge.computeExtrapolatedPositionMs(
+                basePositionMs = 10_000L,
+                playbackSpeed = 2.0f,
+                lastUpdateElapsedMs = 1_000L,
+                isPlaying = true,
+                nowElapsedMs = 6_000L
+            )
+        )
+        assertEquals(
+            10_000L,
+            ExternalMediaControllerBridge.computeExtrapolatedPositionMs(
+                basePositionMs = 10_000L,
+                playbackSpeed = 1.0f,
+                lastUpdateElapsedMs = 1_000L,
+                isPlaying = false,
+                nowElapsedMs = 6_000L
+            )
+        )
+
+        // -10s Rewind clamps cleanly at 0ms
+        assertEquals(0L, ExternalMediaControllerBridge.computeRewindTargetMs(4_500L))
+        assertEquals(25_000L, ExternalMediaControllerBridge.computeRewindTargetMs(35_000L))
+
+        // +10s Forward clamps cleanly at durationMs when duration is known
+        assertEquals(60_000L, ExternalMediaControllerBridge.computeForwardTargetMs(55_000L, 60_000L))
+        assertEquals(35_000L, ExternalMediaControllerBridge.computeForwardTargetMs(25_000L, 120_000L))
+        assertEquals(35_000L, ExternalMediaControllerBridge.computeForwardTargetMs(25_000L, 0L))
+    }
+
+    @Test
+    fun testLockdownChatGptStudyPassAndNotificationSignature() {
+        val context = RuntimeEnvironment.getApplication()
+        OpalRepository.resetForTests()
+        val repo = OpalRepository.getInstance(context)
+
+        repo.startFocusSession(
+            durationMinutes = 25,
+            mode = SessionMode.DEEP_WORK,
+            isDeepFocus = true,
+            isLockdownMode = true
+        )
+        assertTrue(repo.focusSession.value.isRunning)
+        assertTrue(repo.focusSession.value.isLockdownMode)
+        assertNull(repo.focusSession.value.lockdownStudyPackage)
+        assertFalse(repo.shouldAllowPackageInLockdown(OpalRepository.CHATGPT_PACKAGE, isWindowStateChange = true, nowElapsedMs = 1_000L))
+
+        val initialSig = OpalBlockerService.computeNotificationSignature(repo.focusSession.value)
+        assertNull(initialSig.lockdownStudyPackage)
+
+        // Grant study pass for installed ChatGPT app
+        repo.grantLockdownStudyAccess(nowElapsedMs = 1_000L)
+        assertEquals(OpalRepository.CHATGPT_PACKAGE, repo.focusSession.value.lockdownStudyPackage)
+        val studySig = OpalBlockerService.computeNotificationSignature(repo.focusSession.value)
+        assertEquals(OpalRepository.CHATGPT_PACKAGE, studySig.lockdownStudyPackage)
+        assertTrue(initialSig != studySig)
+
+        // Transitional app-switch event during initial 2500ms launch grace stays permitted before ChatGPT appears
+        assertTrue(repo.shouldAllowPackageInLockdown("com.android.launcher", isWindowStateChange = false, nowElapsedMs = 2_000L))
+
+        // Entering ChatGPT is permitted and marks ChatGPT as entered
+        assertTrue(repo.shouldAllowPackageInLockdown(OpalRepository.CHATGPT_PACKAGE, isWindowStateChange = true, nowElapsedMs = 2_200L))
+
+        // Switching from ChatGPT to a distracting app immediately clears the pass and re-locks
+        assertFalse(repo.shouldAllowPackageInLockdown("com.instagram.android", isWindowStateChange = true, nowElapsedMs = 2_400L))
+        assertNull(repo.focusSession.value.lockdownStudyPackage)
+
+        // If ChatGPT never opens before the 2500ms grace period ends, study pass expires cleanly
+        repo.grantLockdownStudyAccess(nowElapsedMs = 10_000L)
+        assertEquals(OpalRepository.CHATGPT_PACKAGE, repo.focusSession.value.lockdownStudyPackage)
+        assertFalse(repo.shouldAllowPackageInLockdown("com.youtube.android", isWindowStateChange = false, nowElapsedMs = 13_000L))
+        assertNull(repo.focusSession.value.lockdownStudyPackage)
+
+        // reEnableLockdownMode & stopFocusSession also clear any active study pass
+        repo.grantLockdownStudyAccess(nowElapsedMs = 20_000L)
+        repo.reEnableLockdownMode()
+        assertNull(repo.focusSession.value.lockdownStudyPackage)
+
+        repo.grantLockdownStudyAccess(nowElapsedMs = 25_000L)
+        repo.stopFocusSession()
+        assertNull(repo.focusSession.value.lockdownStudyPackage)
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testMathQuestionBankLoadsAll200QuestionsAndDrawsWithoutRepeats() {
+        val context = RuntimeEnvironment.getApplication()
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        val bankRepo = com.example.data.MathQuestionBankRepository.getInstance(context)
+
+        val all = bankRepo.getAllQuestions()
+        assertEquals(200, all.size)
+        assertEquals(200, all.map { it.id }.toSet().size)
+        assertEquals(100, all.count { it.id.startsWith("B1-") })
+        assertEquals(100, all.count { it.id.startsWith("B2-") })
+        assertEquals(4, all.map { it.chapter }.toSet().size)
+        assertTrue(all.all { it.questionText.isNotBlank() && it.pdfProcess.isNotBlank() && it.expectedAnswer.isNotBlank() })
+
+        // Drawing 200 questions sequentially draws every single question once before repeating
+        val drawnIds = mutableSetOf<String>()
+        repeat(200) {
+            val q = bankRepo.drawNextRandomQuestion()
+            drawnIds.add(q.id)
+        }
+        assertEquals(200, drawnIds.size)
+
+        // Swapping returns a different question
+        val first = bankRepo.drawNextRandomQuestion()
+        val swapped = bankRepo.swapRandomQuestion(first.id)
+        assertTrue(swapped.id != first.id)
+
+        // Marking solved persists across reload
+        bankRepo.markQuestionSolved(first.id)
+        assertEquals(1, bankRepo.getSolvedCount())
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        // Re-verify markQuestionSolved persistence before wiping in resetInstanceForTests
+        val repo2 = com.example.data.MathQuestionBankRepository.getInstance(context)
+        repo2.markQuestionSolved("B1-Q001")
+        repo2.markQuestionSolved("B2-Q055")
+        assertEquals(2, repo2.getSolvedCount())
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+    }
+
+    @Test
+    fun testMathSolutionVerifierJsonParsingAndPromptContract() {
+        val sampleQ = com.example.model.MathPracticeQuestion(
+            id = "B1-Q007",
+            bankName = "CBSE 100 Questions Bank",
+            chapter = "Quadratic Equations",
+            originalNumber = 7,
+            questionText = "Find the roots of 2x² - 7x + 3 = 0 using the quadratic formula.",
+            pdfProcess = "D = 25; x = (7 ± 5)/4",
+            expectedAnswer = "x = 3 or x = 1/2"
+        )
+        val prompt = com.example.ai.MathSolutionVerifier.buildEvaluationPrompt(sampleQ)
+        assertTrue(prompt.contains(sampleQ.questionText))
+        assertTrue(prompt.contains(sampleQ.pdfProcess))
+        assertTrue(prompt.contains(sampleQ.expectedAnswer))
+        assertTrue(prompt.contains("ANY mathematically valid Class 10 method"))
+
+        val verified = com.example.ai.MathSolutionVerifier.parseVerificationJson(
+            """{"isVerified":true,"matchesAssignedQuestion":true,"stepsSummary":"Computed discriminant D=25 and roots 3 and 1/2.","feedbackMessage":"Clear and accurate steps.","hintForNextTry":"ignored"}"""
+        )
+        assertTrue(verified.isVerified)
+        assertTrue(verified.matchesAssignedQuestion)
+        assertEquals("", verified.hintForNextTry)
+
+        // Even if model sets isVerified=true, mismatched question must reject
+        val mismatched = com.example.ai.MathSolutionVerifier.parseVerificationJson(
+            """{"isVerified":true,"matchesAssignedQuestion":false,"stepsSummary":"Solved Q1 instead.","feedbackMessage":"Wrong problem.","hintForNextTry":"Solve Q7."}"""
+        )
+        assertFalse(mismatched.isVerified)
+        assertFalse(mismatched.matchesAssignedQuestion)
+        assertEquals("Solve Q7.", mismatched.hintForNextTry)
+    }
+
+    @Test
+    fun testMathStudyAndEmergencyOverrideRepositoryFlow() {
+        val context = RuntimeEnvironment.getApplication()
+        OpalRepository.resetForTests()
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        val repo = OpalRepository.getInstance(context)
+
+        val pkg = "com.example.distracttest"
+        val pm = context.packageManager
+        val shadowPm = org.robolectric.Shadows.shadowOf(pm)
+        val pkgInfo = android.content.pm.PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = android.content.pm.ApplicationInfo().apply {
+                packageName = pkg
+                nonLocalizedLabel = "DistractApp"
+                flags = 0
+            }
+        }
+        @Suppress("DEPRECATION")
+        shadowPm.installPackage(pkgInfo)
+        repo.loadInstalledApps()
+        if (!repo.apps.value.first { it.packageName == pkg }.isBlocked) {
+            repo.toggleAppBlocked(pkg)
+        }
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+
+        val day1Ms = java.time.ZonedDateTime.of(
+            2026, 9, 10, 11, 0, 0, 0, java.time.ZoneId.systemDefault()
+        ).toInstant().toEpochMilli()
+        val day2Ms = day1Ms + 24L * 60L * 60L * 1000L
+
+        repo.ensureDailyRollover(day1Ms)
+        val startPts = repo.focusProgress.value.careerPoints
+
+        // 1. Solving a Maths question disables shield, removes daily limit (0 / Free Limit), awards +20 pts, increments solved count, and logs reason
+        assertTrue(repo.disableShieldViaMathStudy(pkg, "B1-Q001", nowMillis = day1Ms))
+        val afterMath = repo.apps.value.first { it.packageName == pkg }
+        assertFalse(afterMath.isBlocked)
+        assertEquals(0, afterMath.dailyLimitMinutes)
+        assertTrue(repo.isAppUnlockBypassed(pkg))
+        assertEquals(startPts + com.example.model.MATH_STUDY_SOLVE_BONUS_POINTS, repo.focusProgress.value.careerPoints)
+        assertEquals(1, repo.focusProgress.value.mathChallengesSolvedTotal)
+        assertTrue(repo.unlockReasonLogs.value.any { it.reason.contains("B1-Q001") })
+
+        // Re-enable shield clears bypass and enforces block
+        repo.toggleAppBlocked(pkg)
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+        assertFalse(repo.isAppUnlockBypassed(pkg))
+
+        // 2. Emergency override rejects reasons shorter than 4 characters
+        assertFalse(repo.disableShieldViaEmergencyOverride(pkg, "abc", nowMillis = day1Ms))
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+        assertEquals(5, repo.focusProgress.value.remainingEmergencyOverridesToday)
+
+        // 3. Up to 5 overrides allowed per day; 6th attempt blocked until next day
+        repeat(5) { idx ->
+            assertTrue(
+                "Expected emergency override ${idx + 1} of 5 to succeed",
+                repo.disableShieldViaEmergencyOverride(pkg, "Urgent OTP / Banking #${idx + 1}", nowMillis = day1Ms)
+            )
+            val unlockedApp = repo.apps.value.first { it.packageName == pkg }
+            assertFalse(unlockedApp.isBlocked)
+            assertEquals(0, unlockedApp.dailyLimitMinutes)
+            assertEquals(4 - idx, repo.focusProgress.value.remainingEmergencyOverridesToday)
+            repo.toggleAppBlocked(pkg)
+        }
+
+        assertEquals(0, repo.focusProgress.value.remainingEmergencyOverridesToday)
+        assertFalse(repo.disableShieldViaEmergencyOverride(pkg, "Sixth override same day", nowMillis = day1Ms))
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+
+        // 4. Next calendar day rollover resets emergency override cap back to 5
+        repo.ensureDailyRollover(day2Ms)
+        assertEquals(5, repo.focusProgress.value.remainingEmergencyOverridesToday)
+        assertTrue(repo.disableShieldViaEmergencyOverride(pkg, "Important School Notice", nowMillis = day2Ms))
+        assertFalse(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+        assertEquals(4, repo.focusProgress.value.remainingEmergencyOverridesToday)
+
+        repo.clearUnlockReasonLogs()
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        OpalRepository.resetForTests()
+    }
+
+    @Test
+    fun testCloseDismissalKeepsBlockedFreeLimitBypassAndZeroDayPassEmergencyOverride() {
+        val context = RuntimeEnvironment.getApplication()
+        OpalRepository.resetForTests()
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        val repo = OpalRepository.getInstance(context)
+
+        val pkg = "com.google.android.youtube"
+        val youtube = AppItem(
+            packageName = pkg,
+            appName = "YouTube",
+            category = AppCategory.ENTERTAINMENT,
+            usageMinutesToday = 45,
+            dailyLimitMinutes = 30,
+            isBlocked = true,
+            isDistracting = true
+        )
+        repo.seedAppsForTests(listOf(youtube))
+
+        // 1. Enforcing locked shield keeps app blocked even if limit/shield checks run
+        repo.enforceAppShieldLocked(pkg)
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+        assertTrue(repo.evaluateExternalAppLaunch(repo.apps.value.first { it.packageName == pkg }).shouldBlock)
+
+        // 2. Switching Shield Presets must never silently unshield an already shielded app
+        repo.applyShieldPreset(com.example.model.ShieldPreset.SCHOOL)
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+        repo.applyShieldPreset(com.example.model.ShieldPreset.CUSTOM)
+        assertTrue(repo.apps.value.first { it.packageName == pkg }.isBlocked)
+
+        // 3. Solving Maths clears daily time limit (0) and bypasses active deep focus session until re-shielded
+        repo.startFocusSession(
+            durationMinutes = 25,
+            mode = SessionMode.DEEP_WORK,
+            isDeepFocus = true,
+            isLockdownMode = false
+        )
+        assertTrue(repo.disableShieldViaMathStudy(pkg, "B1-Q010"))
+        val unlockedAfterMath = repo.apps.value.first { it.packageName == pkg }
+        assertFalse(unlockedAfterMath.isBlocked)
+        assertEquals(0, unlockedAfterMath.dailyLimitMinutes)
+        assertFalse(unlockedAfterMath.isLimitExceeded)
+        assertFalse(repo.evaluateExternalAppLaunch(unlockedAfterMath).shouldBlock)
+
+        // Re-shielding immediately restores blocking
+        repo.toggleAppBlocked(pkg)
+        assertTrue(repo.evaluateExternalAppLaunch(repo.apps.value.first { it.packageName == pkg }).shouldBlock)
+
+        // 4. Exhaust all 6 Day Passes -> Day Pass break is rejected, but Manual Emergency Override succeeds with 0 Day Passes and clears time limit
+        for (i in 1..com.example.model.DEFAULT_DAILY_BREAK_PASSES) {
+            assertTrue(
+                repo.grantTemporaryUnlockDuration(
+                    packageName = "com.example.other$i",
+                    durationMillis = 60_000L,
+                    reason = "Quick Check",
+                    fromInAppSimulation = true
+                )
+            )
+        }
+        assertEquals(0, repo.focusProgress.value.emergencySnoozePasses)
+        assertFalse(
+            repo.grantTemporaryUnlockDuration(
+                packageName = pkg,
+                durationMillis = 60_000L,
+                reason = "Quick Check",
+                fromInAppSimulation = false
+            )
+        )
+
+        assertTrue(repo.disableShieldViaEmergencyOverride(pkg, "Medical Emergency"))
+        val overriddenApp = repo.apps.value.first { it.packageName == pkg }
+        assertFalse(overriddenApp.isBlocked)
+        assertEquals(0, overriddenApp.dailyLimitMinutes)
+        assertFalse(repo.evaluateExternalAppLaunch(overriddenApp).shouldBlock)
+        assertEquals(4, repo.focusProgress.value.remainingEmergencyOverridesToday)
+
+        repo.stopFocusSession()
+        repo.clearUnlockReasonLogs()
+        com.example.data.MathQuestionBankRepository.resetInstanceForTests(context)
+        OpalRepository.resetForTests()
     }
 }
+
 
 

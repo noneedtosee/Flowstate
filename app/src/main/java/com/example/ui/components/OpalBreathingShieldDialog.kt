@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +63,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,18 +79,24 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.AppItem
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
+import com.example.model.EMERGENCY_OVERRIDE_PRESET_REASONS
 import com.example.model.FocusTier
 import com.example.model.PREDEFINED_UNLOCK_REASONS
 import com.example.model.ShieldPolicyRules
@@ -115,6 +125,9 @@ import com.example.ui.theme.PrecisionMono
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
+private const val BLOCKER_EMERGENCY_HOLD_DURATION_MS = 3000L
+private const val BLOCKER_EMERGENCY_HOLD_TICK_MS = 30L
+
 private val OPAL_POETIC_PROMPTS = listOf(
     "Your attention is sacred. Pause before giving it away.",
     "Between impulse and action, there is space to choose calm.",
@@ -135,8 +148,11 @@ fun OpalBreathingShieldDialog(
     gemTier: FocusTier = FocusTier.INITIATE,
     gemGrowthLevel: Int = 5,
     isPowerSaveMode: Boolean = false,
+    emergencyOverridesRemainingToday: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+    maxDailyEmergencyOverrides: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
     onStayFocused: () -> Unit,
     onTakeBreak: (Int, String) -> Unit,
+    onEmergencyOverride: (String) -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     Dialog(
@@ -158,8 +174,11 @@ fun OpalBreathingShieldDialog(
             gemTier = gemTier,
             gemGrowthLevel = gemGrowthLevel,
             isPowerSaveMode = isPowerSaveMode,
+            emergencyOverridesRemainingToday = emergencyOverridesRemainingToday,
+            maxDailyEmergencyOverrides = maxDailyEmergencyOverrides,
             onStayFocused = onStayFocused,
             onUnlockForMinutes = onTakeBreak,
+            onEmergencyOverride = onEmergencyOverride,
             modifier = modifier.testTag("opal_breathing_shield_dialog")
         )
     }
@@ -179,8 +198,11 @@ fun FullScreenAppBlockerContent(
     gemTier: FocusTier = FocusTier.INITIATE,
     gemGrowthLevel: Int = 5,
     isPowerSaveMode: Boolean = false,
+    emergencyOverridesRemainingToday: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+    maxDailyEmergencyOverrides: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
     onStayFocused: () -> Unit,
     onUnlockForMinutes: (Int, String) -> Unit,
+    onEmergencyOverride: (String) -> Boolean = { false },
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -197,6 +219,21 @@ fun FullScreenAppBlockerContent(
     var showSnoozeOptions by remember(blockedApp?.packageName, isTimeLimitExpired) {
         mutableStateOf(false)
     }
+
+    var showEmergencyDrawer by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf(false)
+    }
+    var selectedEmergencyChip by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf<String?>(null)
+    }
+    var emergencyReasonText by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf("")
+    }
+    var emergencyOverrideError by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf<String?>(null)
+    }
+    var isHoldingEmergency by remember { mutableStateOf(false) }
+    var emergencyHoldProgress by remember { mutableFloatStateOf(0f) }
 
     val safeRequiredSeconds = if (isStrictLock) 0 else requiredBreathingSeconds.coerceAtLeast(0)
     var breathingSecondsLeft by remember(blockedApp?.packageName, isTimeLimitExpired, safeRequiredSeconds) {
@@ -235,6 +272,35 @@ fun FullScreenAppBlockerContent(
     val isCooldownActive = liveCooldownMillis > 0L
     val canInputOptions = !isStrictLock && hasRemainingPass
     val canUnlockTemporarily = canInputOptions && hasValidReason && isBreathingComplete && !isCooldownActive
+
+    val trimmedEmergencyReason = emergencyReasonText.trim()
+    val hasValidEmergencyReason = trimmedEmergencyReason.length >= 4
+    val canUseEmergencyOverride = emergencyOverridesRemainingToday > 0 &&
+        hasValidEmergencyReason &&
+        !blockedApp?.packageName.isNullOrBlank()
+
+    LaunchedEffect(isHoldingEmergency, canUseEmergencyOverride) {
+        if (!isHoldingEmergency || !canUseEmergencyOverride) {
+            emergencyHoldProgress = 0f
+            return@LaunchedEffect
+        }
+        var elapsed = 0L
+        while (isHoldingEmergency && elapsed < BLOCKER_EMERGENCY_HOLD_DURATION_MS) {
+            delay(BLOCKER_EMERGENCY_HOLD_TICK_MS)
+            elapsed += BLOCKER_EMERGENCY_HOLD_TICK_MS
+            emergencyHoldProgress = (elapsed.toFloat() / BLOCKER_EMERGENCY_HOLD_DURATION_MS.toFloat())
+                .coerceIn(0f, 1f)
+        }
+        if (isHoldingEmergency && emergencyHoldProgress >= 1f) {
+            isHoldingEmergency = false
+            emergencyHoldProgress = 0f
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val unlocked = onEmergencyOverride(trimmedEmergencyReason)
+            if (!unlocked) {
+                emergencyOverrideError = "Unable to apply emergency override. Check your daily cap or reason."
+            }
+        }
+    }
     val appDisplayName = blockedApp?.appName ?: "Blocked App"
 
     val poeticPrompt = remember(blockedApp?.packageName) {
@@ -887,6 +953,239 @@ fun FullScreenAppBlockerContent(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Collapsible Manual Emergency Override (works even at 0 Day Passes)
+                OpalSecondaryPillButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showEmergencyDrawer = !showEmergencyDrawer
+                    },
+                    highlighted = showEmergencyDrawer,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("blocker_emergency_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = "Emergency Override",
+                        tint = AccentCoral,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "Manual Emergency Override ($emergencyOverridesRemainingToday/$maxDailyEmergencyOverrides left today)",
+                        color = if (emergencyOverridesRemainingToday > 0) MonoSilver else AccentCoral,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = EditorialSans,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (showEmergencyDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Toggle Emergency Override",
+                        tint = MonoSilver,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = showEmergencyDrawer,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    OpalGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        elevated = true,
+                        borderColor = AccentCoral,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (emergencyOverridesRemainingToday > 0) {
+                                Text(
+                                    text = "Need urgent access without a Day Pass? Enter a short reason (min 4 chars) and hold for 3 seconds to unlock $appDisplayName with no daily time limit.",
+                                    color = MonoSilver,
+                                    fontSize = 12.sp,
+                                    fontFamily = EditorialSans,
+                                    lineHeight = 17.sp
+                                )
+
+                                val emergencyOptions = remember { EMERGENCY_OVERRIDE_PRESET_REASONS + "Other" }
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    emergencyOptions.forEachIndexed { idx, option ->
+                                        val isSelected = selectedEmergencyChip == option
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .heightIn(min = 38.dp)
+                                                .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    selectedEmergencyChip = option
+                                                    emergencyOverrideError = null
+                                                    if (option != "Other") {
+                                                        emergencyReasonText = option
+                                                    } else if (emergencyReasonText in EMERGENCY_OVERRIDE_PRESET_REASONS) {
+                                                        emergencyReasonText = ""
+                                                    }
+                                                }
+                                                .background(
+                                                    color = if (isSelected) AccentCoralSoft else OpalGlassCardElevated,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .border(
+                                                    width = if (isSelected) 0.85.dp else 0.65.dp,
+                                                    brush = if (isSelected) {
+                                                        Brush.linearGradient(listOf(AccentCoral, AccentAmber))
+                                                    } else {
+                                                        OpalSpecularBorderBrush
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                                                .testTag("blocker_emergency_reason_chip_$idx")
+                                        ) {
+                                            Text(
+                                                text = option,
+                                                color = if (isSelected) MonoPureWhite else MonoSilver,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                fontFamily = EditorialSans
+                                            )
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = emergencyReasonText,
+                                    onValueChange = {
+                                        emergencyReasonText = it
+                                        emergencyOverrideError = null
+                                    },
+                                    singleLine = true,
+                                    placeholder = {
+                                        Text(
+                                            text = "Emergency reason (min 4 characters)...",
+                                            color = MonoDim,
+                                            fontSize = 12.sp,
+                                            fontFamily = EditorialSans
+                                        )
+                                    },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = AccentCoral,
+                                        unfocusedBorderColor = MonoBorderHairline,
+                                        focusedTextColor = MonoPureWhite,
+                                        unfocusedTextColor = MonoPureWhite,
+                                        cursorColor = AccentCoral
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("blocker_emergency_reason_input")
+                                )
+
+                                if (!emergencyOverrideError.isNullOrBlank()) {
+                                    Text(
+                                        text = emergencyOverrideError.orEmpty(),
+                                        color = AccentCoral,
+                                        fontSize = 11.sp,
+                                        fontFamily = EditorialSans
+                                    )
+                                }
+
+                                val holdSecondsLeft = (((1f - emergencyHoldProgress) * 3f) + 0.99f)
+                                    .toInt()
+                                    .coerceIn(1, 3)
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (canUseEmergencyOverride) AccentCoralSoft else MonoSurfaceHighlight
+                                        )
+                                        .border(
+                                            width = 0.85.dp,
+                                            color = if (canUseEmergencyOverride) {
+                                                AccentCoral.copy(alpha = 0.65f)
+                                            } else {
+                                                MonoBorderHairline
+                                            },
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
+                                        .semantics {
+                                            contentDescription = "Hold 3 seconds to confirm emergency override"
+                                        }
+                                        .pointerInput(canUseEmergencyOverride) {
+                                            if (!canUseEmergencyOverride) return@pointerInput
+                                            detectTapGestures(
+                                                onPress = {
+                                                    isHoldingEmergency = true
+                                                    try {
+                                                        tryAwaitRelease()
+                                                    } finally {
+                                                        isHoldingEmergency = false
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        .testTag("blocker_emergency_hold_button")
+                                ) {
+                                    if (emergencyHoldProgress > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .fillMaxHeight()
+                                                .fillMaxWidth(emergencyHoldProgress.coerceIn(0f, 1f))
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(AccentCoral, AccentAmber)
+                                                    )
+                                                )
+                                        )
+                                    }
+                                    Text(
+                                        text = when {
+                                            !hasValidEmergencyReason -> "Enter a short reason (4+ chars) to unlock"
+                                            isHoldingEmergency -> "Keep Holding (${holdSecondsLeft}s)..."
+                                            else -> "Hold 3s to Emergency Unlock"
+                                        },
+                                        color = if (canUseEmergencyOverride) MonoPureWhite else MonoMuted,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = EditorialSans
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "Daily emergency override limit reached (0 / $maxDailyEmergencyOverrides left today). Resets at midnight.",
+                                    color = AccentCoral,
+                                    fontSize = 12.sp,
+                                    fontFamily = EditorialSans,
+                                    lineHeight = 18.sp,
+                                    modifier = Modifier.testTag("blocker_emergency_limit_reached_text")
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1030,8 +1329,8 @@ private fun CosmicShieldGemStage(
             OpalFocusGemVisual(
                 isSessionActive = !isLockedOrExhausted,
                 isPowerSaveMode = isPowerSaveMode,
-                size = 116.dp,
-                showPedestal = true,
+                size = 120.dp,
+                showPedestal = false,
                 tier = gemTier,
                 growthLevel = gemGrowthLevel
             )

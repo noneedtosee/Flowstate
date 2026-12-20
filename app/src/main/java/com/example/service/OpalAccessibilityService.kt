@@ -76,6 +76,10 @@ class OpalAccessibilityService : AccessibilityService() {
 
         // Enforce Lockdown Mode when attempting to open external apps during an active stint
         if (session.isRunning && !session.isPaused && session.isLockdownMode) {
+            val isWindowStateChange = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            if (repository.shouldAllowPackageInLockdown(pkg, isWindowStateChange, now)) {
+                return
+            }
             if (now - lastLockdownRedirectMs < 350L) return
             lastLockdownRedirectMs = now
             try {
@@ -112,7 +116,8 @@ class OpalAccessibilityService : AccessibilityService() {
                     app = freshApp,
                     session = session,
                     routines = repository.routines.value,
-                    isSnoozed = isSnoozed
+                    isSnoozed = isSnoozed,
+                    isUnlockBypassed = repository.isAppUnlockBypassed(pkg)
                 )
                 if (decision.shouldBlock) {
                     val alreadyBlocking = repository.activeBlockDecision.value?.shouldBlock == true &&

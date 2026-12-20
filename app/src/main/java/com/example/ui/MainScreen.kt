@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
@@ -71,6 +72,7 @@ import com.example.ui.components.OpalAuroraBackdrop
 import com.example.ui.components.OpalBreathingShieldDialog
 import com.example.ui.components.OpalPrimaryTab
 import com.example.ui.components.SettingsAndSyncDialog
+import com.example.ui.components.StudyShieldChallengeDialog
 import com.example.ui.components.WatchSyncDialog
 import com.example.ui.components.opalSpringClickable
 import com.example.ui.lockdown.LockdownActivity
@@ -135,6 +137,7 @@ fun MainScreen(
     val allAppDailyUsage by viewModel.allAppDailyUsage.collectAsState()
     val weeklyScreenTimeGoal by viewModel.weeklyScreenTimeGoal.collectAsState()
     val isOnboardingDialogOpen by viewModel.isOnboardingDialogOpen.collectAsState()
+    val onboardingState by viewModel.onboardingState.collectAsState()
     val unlockReasonLogs by viewModel.unlockReasonLogs.collectAsState()
     val isTimeLimitReblock by viewModel.isTimeLimitReblock.collectAsState()
     val isPowerSaveMode by viewModel.isPowerSaveMode.collectAsState()
@@ -146,7 +149,7 @@ fun MainScreen(
     val watchBridgeState by LocalWatchSyncServer.state.collectAsState()
     val todayIntention by viewModel.todayIntention.collectAsState()
     val breathState by viewModel.breathState.collectAsState()
-    val soundscapeState by viewModel.soundscapeState.collectAsState()
+    val shieldStudyChallenge by viewModel.shieldStudyChallenge.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
@@ -201,7 +204,13 @@ fun MainScreen(
                 viewModel.dismissOnboarding()
             },
             apps = apps,
-            onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) },
+            onToggleAppBlocked = { pkg ->
+                if (onboardingState.hasCompletedOnboarding) {
+                    viewModel.requestToggleAppBlocked(pkg)
+                } else {
+                    viewModel.toggleAppBlocked(pkg)
+                }
+            },
             modifier = modifier
         )
     } else {
@@ -235,13 +244,13 @@ fun MainScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        val gemEvolution = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+                        val activeGem = remember(focusProgress) { focusProgress.activeFocusGem() }
                         LiveSessionMiniPill(
                             visible = showMiniPill,
                             focusSession = focusSession,
                             isPowerSaveMode = isPowerSaveMode,
-                            gemTier = gemEvolution.tier,
-                            gemGrowthLevel = gemEvolution.growthLevel,
+                            gemTier = activeGem.tier,
+                            gemGrowthLevel = activeGem.growthLevel,
                             onOpenFocusTab = { navigateTo(ApexNavDestination.FOCUS_TIMER) },
                             onTogglePause = {
                                 if (focusSession.isPaused) {
@@ -465,10 +474,11 @@ fun MainScreen(
                                         onOpenAppShield = { navigateTo(ApexNavDestination.SHIELD) },
                                         focusHistory = focusHistory,
                                         snoozedApps = snoozedApps,
-                                        onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
+                                        onToggleAppBlocked = { viewModel.requestToggleAppBlocked(it) },
                                         onSetAppDailyLimit = { pkg, mins -> viewModel.setAppDailyLimit(pkg, mins) },
                                         onRelockAppNow = { viewModel.relockAppNow(it) },
                                         onOpenProfileTab = { navigateTo(ApexNavDestination.STATS) },
+                                        onCaptureAsteroid = { viewModel.captureAsteroid() },
                                         dailyBudgetMinutes = (weeklyScreenTimeGoal.safeBudgetMinutes / 7).coerceAtLeast(30),
                                         isPowerSaveMode = isPowerSaveMode
                                     )
@@ -490,9 +500,8 @@ fun MainScreen(
                                         appDailyUnlockCounts = appDailyUnlockCounts,
                                         todayIntention = todayIntention,
                                         breathState = breathState,
-                                        soundscapeState = soundscapeState,
                                         isPowerSaveMode = isPowerSaveMode,
-                                        onToggleAppBlocked = { viewModel.toggleAppBlocked(it) },
+                                        onToggleAppBlocked = { viewModel.requestToggleAppBlocked(it) },
                                         onRefreshUsage = {
                                             viewModel.refreshPermissions()
                                             viewModel.refreshUsageStats(force = true)
@@ -525,11 +534,7 @@ fun MainScreen(
                                         },
                                         onRefreshPermissions = { viewModel.refreshPermissions() },
                                         onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
-                                        onToggleBreathReset = { viewModel.toggleBreathReset() },
-                                        onSelectSoundscapeTrack = { viewModel.selectSoundscapeTrack(it) },
-                                        onToggleSoundscapePlay = { viewModel.toggleSoundscapePlayback() },
-                                        onSetSoundscapeVolume = { viewModel.setSoundscapeVolume(it) },
-                                        onToggleSoundscapeSync = { viewModel.setSoundscapeSyncWithSession(it) }
+                                        onToggleBreathReset = { viewModel.toggleBreathReset() }
                                     )
                                 }
 
@@ -556,10 +561,13 @@ fun MainScreen(
                                         onUpdateWeeklyGoal = { budgetMins, alert80, alert100 ->
                                             viewModel.setWeeklyScreenTimeGoal(budgetMins, alert80, alert100)
                                         },
-                                        onToggleAppBlocked = { pkg -> viewModel.toggleAppBlocked(pkg) },
+                                        onToggleAppBlocked = { pkg -> viewModel.requestToggleAppBlocked(pkg) },
                                         focusProgress = focusProgress,
                                         isWatchSyncRunning = watchBridgeState.isRunning,
                                         isPowerSaveMode = isPowerSaveMode,
+                                        onEquipCapturedAsteroid = { asteroidId ->
+                                            viewModel.equipCapturedAsteroid(asteroidId)
+                                        },
                                         onOpenCloudSync = { showCloudSyncDialog = true },
                                         onOpenWatchSync = { showWatchSyncDialog = true },
                                         onOpenSetupGuide = { viewModel.reopenOnboarding() }
@@ -609,12 +617,27 @@ fun MainScreen(
         )
     }
 
+    // Class 10 CBSE Maths Verification & Emergency Override Dialog when turning a shield OFF
+    shieldStudyChallenge?.let { activeChallenge ->
+        StudyShieldChallengeDialog(
+            challenge = activeChallenge,
+            isPowerSaveMode = isPowerSaveMode,
+            onAttachPhotos = { uris -> viewModel.attachChallengePhotos(uris) },
+            onRemovePhoto = { uri -> viewModel.removeChallengePhoto(uri) },
+            onSwapQuestion = { viewModel.swapChallengeQuestion() },
+            onSubmitSolution = { viewModel.submitMathSolutionForVerification() },
+            onUseDayPassInstead = { viewModel.useDailyBreakPassInsteadOfShieldOff() },
+            onEmergencyOverride = { reason -> viewModel.confirmEmergencyShieldOverride(reason) },
+            onDismiss = { viewModel.dismissShieldStudyChallenge() }
+        )
+    }
+
     // Full-Screen App Blocker Dialog
     if (activeBlockDecision?.shouldBlock == true) {
         val pkg = simulatedForegroundApp?.packageName.orEmpty()
         val nowMs = System.currentTimeMillis()
         val cooldownMillis = ((appUnlockCooldowns[pkg] ?: 0L) - nowMs).coerceAtLeast(0L)
-        val blockerGem = remember(focusProgress.careerPoints) { focusProgress.gemEvolution() }
+        val blockerGem = remember(focusProgress) { focusProgress.activeFocusGem() }
         OpalBreathingShieldDialog(
             blockedApp = simulatedForegroundApp,
             reason = activeBlockDecision?.reason ?: "Focus curfew in effect",
@@ -627,12 +650,17 @@ fun MainScreen(
             gemTier = blockerGem.tier,
             gemGrowthLevel = blockerGem.growthLevel,
             isPowerSaveMode = isPowerSaveMode,
+            emergencyOverridesRemainingToday = focusProgress.remainingEmergencyOverridesToday,
+            maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
             onStayFocused = {
                 viewModel.recordTemptationResisted(simulatedForegroundApp?.appName)
                 viewModel.dismissSimulation()
             },
             onTakeBreak = { mins, unlockReason ->
                 viewModel.grantTemporaryBreak(pkg, mins, unlockReason, fromInAppSimulation = true)
+            },
+            onEmergencyOverride = { emergencyReason ->
+                viewModel.confirmEmergencyOverrideFromBlocker(pkg, emergencyReason)
             }
         )
     }

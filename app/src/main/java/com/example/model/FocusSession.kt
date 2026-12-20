@@ -20,6 +20,7 @@ data class FocusSession(
     val lockdownReleasedForCall: Boolean = false,
     val releaseLockdownOnWhatsApp: Boolean = true,
     val lockdownReleasedForWhatsApp: Boolean = false,
+    val lockdownStudyPackage: String? = null,
     val isLockdownCompleted: Boolean = false,
     val startedAtMillis: Long = 0L,
     val stintEndTimeMillis: Long = 0L,

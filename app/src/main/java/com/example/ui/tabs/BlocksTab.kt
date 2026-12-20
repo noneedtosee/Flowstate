@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.compat.SystemPermissionsStatus
-import com.example.model.AmbientSoundscapeState
 import com.example.model.AppItem
 import com.example.model.BreathPattern
 import com.example.model.DailyIntentionEntry
@@ -30,7 +29,6 @@ import com.example.model.GuidedBreathState
 import com.example.model.Routine
 import com.example.model.SessionMode
 import com.example.model.ShieldPreset
-import com.example.model.SoundscapeTrack
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.OpalSegmentItem
 import com.example.ui.components.OpalSlidingSegmentedBar
@@ -73,7 +71,6 @@ fun BlocksTab(
     appDailyUnlockCounts: Map<String, Int>,
     todayIntention: DailyIntentionEntry,
     breathState: GuidedBreathState,
-    soundscapeState: AmbientSoundscapeState,
     isPowerSaveMode: Boolean,
     onToggleAppBlocked: (String) -> Unit,
     onRefreshUsage: () -> Unit,
@@ -94,10 +91,6 @@ fun BlocksTab(
     onRefreshPermissions: () -> Unit,
     onSelectBreathPattern: (BreathPattern) -> Unit,
     onToggleBreathReset: () -> Unit,
-    onSelectSoundscapeTrack: (SoundscapeTrack) -> Unit,
-    onToggleSoundscapePlay: () -> Unit,
-    onSetSoundscapeVolume: (Float) -> Unit,
-    onToggleSoundscapeSync: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val activeSection = BlocksSection.fromDestination(activeDestination)
@@ -215,13 +208,8 @@ fun BlocksTab(
                         onRefreshPermissions = onRefreshPermissions,
                         todayIntention = todayIntention,
                         breathState = breathState,
-                        soundscapeState = soundscapeState,
                         onSelectBreathPattern = onSelectBreathPattern,
                         onToggleBreathReset = onToggleBreathReset,
-                        onSelectSoundscapeTrack = onSelectSoundscapeTrack,
-                        onToggleSoundscapePlay = onToggleSoundscapePlay,
-                        onSetSoundscapeVolume = onSetSoundscapeVolume,
-                        onToggleSoundscapeSync = onToggleSoundscapeSync,
                         isPowerSaveMode = isPowerSaveMode
                     )
                 }
