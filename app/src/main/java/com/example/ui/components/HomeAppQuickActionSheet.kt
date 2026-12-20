@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,9 +52,11 @@ import com.example.ui.theme.MonoMuted
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoSurfaceHighlight
 import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalPrismLinearBrush
 import com.example.ui.theme.OpalSpecularBorderBrush
 import com.example.ui.theme.PrecisionMono
 
@@ -172,6 +178,51 @@ fun HomeAppQuickActionSheet(
                 }
             }
 
+            if (app.dailyLimitMinutes > 0) {
+                val barBrush = when {
+                    app.isLimitExceeded -> Brush.horizontalGradient(listOf(AccentCoral, AccentCoral))
+                    app.isApproachingLimit -> Brush.horizontalGradient(listOf(AccentAmber, AccentCoral))
+                    else -> OpalPrismLinearBrush
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Daily limit progress",
+                            color = MonoMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = EditorialSans
+                        )
+                        Text(
+                            text = "${app.usageMinutesToday} / ${app.dailyLimitMinutes} min",
+                            color = if (app.isLimitExceeded) AccentCoral else if (app.isApproachingLimit) AccentAmber else MonoSilver,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = PrecisionMono,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MonoSurfaceHighlight)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(app.limitProgress.coerceIn(0f, 1f))
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(barBrush)
+                        )
+                    }
+                }
+            }
+
             if (isOnBreak) {
                 val minsLeft = ((snoozeRemainingMillis + 59_999L) / 60_000L).coerceAtLeast(1L)
                 OpalGlassSurface(
@@ -199,7 +250,8 @@ fun HomeAppQuickActionSheet(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.8.dp, AccentCoral.copy(alpha = 0.65f)),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 38.dp)
                                 .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onRelockNow()

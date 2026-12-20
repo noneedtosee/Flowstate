@@ -481,61 +481,17 @@ fun FullScreenAppBlockerContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Daily Break Passes Pips Strip
-                OpalGlassSurface(
-                    shape = RoundedCornerShape(14.dp),
-                    elevated = true,
-                    borderColor = if (hasRemainingPass) null else AccentCoral
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.HourglassBottom,
-                                contentDescription = "Daily Break Passes",
-                                tint = if (hasRemainingPass) AccentTeal else AccentCoral,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (hasRemainingPass) {
-                                    "$snoozePassesRemaining / $totalDailyPasses DAILY BREAK PASSES LEFT"
-                                } else {
-                                    "0 / $totalDailyPasses PASSES LEFT • RESETS AT MIDNIGHT"
-                                },
-                                color = if (hasRemainingPass) MonoSilver else AccentCoral,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = PrecisionMono,
-                                modifier = Modifier.testTag("blocker_passes_remaining_text")
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.width(180.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            repeat(totalDailyPasses.coerceAtLeast(1)) { idx ->
-                                val isRemaining = idx < snoozePassesRemaining
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(
-                                            brush = if (isRemaining) {
-                                                OpalPrismLinearBrush
-                                            } else {
-                                                Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
-                                            }
-                                        )
-                                )
-                            }
-                        }
-                    }
-                }
+                // Dual-Meter Allowance Strip: Day Passes (timed breaks) vs Emergency Overrides (no limit)
+                DualAllowanceMetersStrip(
+                    dayPassesRemaining = snoozePassesRemaining,
+                    totalDailyPasses = totalDailyPasses,
+                    emergencyOverridesRemaining = emergencyOverridesRemainingToday,
+                    maxDailyEmergencyOverrides = maxDailyEmergencyOverrides,
+                    passesSubtitle = "Timed breaks",
+                    overridesSubtitle = "Urgent • No limit",
+                    passesTestTag = "blocker_passes_remaining_text",
+                    overridesTestTag = "blocker_overrides_remaining_text"
+                )
 
                 Spacer(modifier = Modifier.height(22.dp))
 
@@ -632,19 +588,27 @@ fun FullScreenAppBlockerContent(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // Compact Duration Header + Precision +/- Steppers
+                                // Break Duration Header + Tactile +/- Steppers
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "Break limit",
-                                        color = MonoPureWhite,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = BrandDisplay
-                                    )
+                                    Column {
+                                        Text(
+                                            text = "Timed break limit",
+                                            color = MonoPureWhite,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = BrandDisplay
+                                        )
+                                        Text(
+                                            text = "Uses 1 Day Pass • Auto-shields at zero",
+                                            color = MonoMuted,
+                                            fontSize = 10.sp,
+                                            fontFamily = EditorialSans
+                                        )
+                                    }
 
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -654,23 +618,23 @@ fun FullScreenAppBlockerContent(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 38.dp)
+                                                .heightIn(min = 40.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions && selectedUnlockMinutes > 1,
-                                                    shape = RoundedCornerShape(9.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 ) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     selectedUnlockMinutes = (selectedUnlockMinutes - 1).coerceAtLeast(1)
                                                 }
-                                                .background(MonoPureBlack.copy(alpha = 0.72f), RoundedCornerShape(9.dp))
-                                                .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .background(MonoPureBlack.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                                                .border(0.7.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
                                                 .testTag("blocker_duration_minus_button")
                                         ) {
                                             Text(
                                                 text = "-1m",
                                                 color = if (canInputOptions && selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = PrecisionMono
                                             )
@@ -678,8 +642,8 @@ fun FullScreenAppBlockerContent(
 
                                         Surface(
                                             color = AccentTealSoft,
-                                            shape = RoundedCornerShape(9.dp),
-                                            border = BorderStroke(0.65.dp, AccentTeal.copy(alpha = 0.50f))
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(0.8.dp, OpalActiveBorderBrush)
                                         ) {
                                             Text(
                                                 text = "$selectedUnlockMinutes MIN",
@@ -689,7 +653,7 @@ fun FullScreenAppBlockerContent(
                                                 fontFamily = PrecisionMono,
                                                 style = TextStyle(fontFeatureSettings = "tnum"),
                                                 modifier = Modifier
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 11.dp, vertical = 8.dp)
                                                     .testTag("blocker_selected_minutes_text")
                                             )
                                         }
@@ -698,23 +662,23 @@ fun FullScreenAppBlockerContent(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 38.dp)
+                                                .heightIn(min = 40.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions && selectedUnlockMinutes < 60,
-                                                    shape = RoundedCornerShape(9.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 ) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     selectedUnlockMinutes = (selectedUnlockMinutes + 1).coerceAtMost(60)
                                                 }
-                                                .background(MonoPureBlack.copy(alpha = 0.72f), RoundedCornerShape(9.dp))
-                                                .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(9.dp))
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .background(MonoPureBlack.copy(alpha = 0.78f), RoundedCornerShape(10.dp))
+                                                .border(0.7.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
                                                 .testTag("blocker_duration_plus_button")
                                         ) {
                                             Text(
                                                 text = "+1m",
                                                 color = if (canInputOptions && selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 fontFamily = PrecisionMono
                                             )
@@ -957,234 +921,53 @@ fun FullScreenAppBlockerContent(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Collapsible Manual Emergency Override (works even at 0 Day Passes)
-                OpalSecondaryPillButton(
+                EmergencyOverrideTogglePill(
+                    remainingToday = emergencyOverridesRemainingToday,
+                    maxDaily = maxDailyEmergencyOverrides,
+                    expanded = showEmergencyDrawer,
+                    shape = CircleShape,
+                    testTag = "blocker_emergency_toggle_button",
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         showEmergencyDrawer = !showEmergencyDrawer
-                    },
-                    highlighted = showEmergencyDrawer,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("blocker_emergency_toggle_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = "Emergency Override",
-                        tint = AccentCoral,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(7.dp))
-                    Text(
-                        text = "Manual Emergency Override ($emergencyOverridesRemainingToday/$maxDailyEmergencyOverrides left today)",
-                        color = if (emergencyOverridesRemainingToday > 0) MonoSilver else AccentCoral,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = EditorialSans,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = if (showEmergencyDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = "Toggle Emergency Override",
-                        tint = MonoSilver,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                    }
+                )
 
                 AnimatedVisibility(
                     visible = showEmergencyDrawer,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
-                    OpalGlassSurface(
-                        shape = RoundedCornerShape(20.dp),
-                        elevated = true,
-                        borderColor = AccentCoral,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (emergencyOverridesRemainingToday > 0) {
-                                Text(
-                                    text = "Need urgent access without a Day Pass? Enter a short reason (min 4 chars) and hold for 3 seconds to unlock $appDisplayName with no daily time limit.",
-                                    color = MonoSilver,
-                                    fontSize = 12.sp,
-                                    fontFamily = EditorialSans,
-                                    lineHeight = 17.sp
-                                )
-
-                                val emergencyOptions = remember { EMERGENCY_OVERRIDE_PRESET_REASONS + "Other" }
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                                ) {
-                                    emergencyOptions.forEachIndexed { idx, option ->
-                                        val isSelected = selectedEmergencyChip == option
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .heightIn(min = 38.dp)
-                                                .opalSpringClickable(shape = RoundedCornerShape(10.dp)) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    selectedEmergencyChip = option
-                                                    emergencyOverrideError = null
-                                                    if (option != "Other") {
-                                                        emergencyReasonText = option
-                                                    } else if (emergencyReasonText in EMERGENCY_OVERRIDE_PRESET_REASONS) {
-                                                        emergencyReasonText = ""
-                                                    }
-                                                }
-                                                .background(
-                                                    color = if (isSelected) AccentCoralSoft else OpalGlassCardElevated,
-                                                    shape = RoundedCornerShape(10.dp)
-                                                )
-                                                .border(
-                                                    width = if (isSelected) 0.85.dp else 0.65.dp,
-                                                    brush = if (isSelected) {
-                                                        Brush.linearGradient(listOf(AccentCoral, AccentAmber))
-                                                    } else {
-                                                        OpalSpecularBorderBrush
-                                                    },
-                                                    shape = RoundedCornerShape(10.dp)
-                                                )
-                                                .padding(horizontal = 11.dp, vertical = 7.dp)
-                                                .testTag("blocker_emergency_reason_chip_$idx")
-                                        ) {
-                                            Text(
-                                                text = option,
-                                                color = if (isSelected) MonoPureWhite else MonoSilver,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                fontFamily = EditorialSans
-                                            )
-                                        }
-                                    }
-                                }
-
-                                OutlinedTextField(
-                                    value = emergencyReasonText,
-                                    onValueChange = {
-                                        emergencyReasonText = it
-                                        emergencyOverrideError = null
-                                    },
-                                    singleLine = true,
-                                    placeholder = {
-                                        Text(
-                                            text = "Emergency reason (min 4 characters)...",
-                                            color = MonoDim,
-                                            fontSize = 12.sp,
-                                            fontFamily = EditorialSans
-                                        )
-                                    },
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = AccentCoral,
-                                        unfocusedBorderColor = MonoBorderHairline,
-                                        focusedTextColor = MonoPureWhite,
-                                        unfocusedTextColor = MonoPureWhite,
-                                        cursorColor = AccentCoral
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("blocker_emergency_reason_input")
-                                )
-
-                                if (!emergencyOverrideError.isNullOrBlank()) {
-                                    Text(
-                                        text = emergencyOverrideError.orEmpty(),
-                                        color = AccentCoral,
-                                        fontSize = 11.sp,
-                                        fontFamily = EditorialSans
-                                    )
-                                }
-
-                                val holdSecondsLeft = (((1f - emergencyHoldProgress) * 3f) + 0.99f)
-                                    .toInt()
-                                    .coerceIn(1, 3)
-
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            if (canUseEmergencyOverride) AccentCoralSoft else MonoSurfaceHighlight
-                                        )
-                                        .border(
-                                            width = 0.85.dp,
-                                            color = if (canUseEmergencyOverride) {
-                                                AccentCoral.copy(alpha = 0.65f)
-                                            } else {
-                                                MonoBorderHairline
-                                            },
-                                            shape = RoundedCornerShape(16.dp)
-                                        )
-                                        .semantics {
-                                            contentDescription = "Hold 3 seconds to confirm emergency override"
-                                        }
-                                        .pointerInput(canUseEmergencyOverride) {
-                                            if (!canUseEmergencyOverride) return@pointerInput
-                                            detectTapGestures(
-                                                onPress = {
-                                                    isHoldingEmergency = true
-                                                    try {
-                                                        tryAwaitRelease()
-                                                    } finally {
-                                                        isHoldingEmergency = false
-                                                    }
-                                                }
-                                            )
-                                        }
-                                        .testTag("blocker_emergency_hold_button")
-                                ) {
-                                    if (emergencyHoldProgress > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.CenterStart)
-                                                .fillMaxHeight()
-                                                .fillMaxWidth(emergencyHoldProgress.coerceIn(0f, 1f))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        listOf(AccentCoral, AccentAmber)
-                                                    )
-                                                )
-                                        )
-                                    }
-                                    Text(
-                                        text = when {
-                                            !hasValidEmergencyReason -> "Enter a short reason (4+ chars) to unlock"
-                                            isHoldingEmergency -> "Keep Holding (${holdSecondsLeft}s)..."
-                                            else -> "Hold 3s to Emergency Unlock"
-                                        },
-                                        color = if (canUseEmergencyOverride) MonoPureWhite else MonoMuted,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = EditorialSans
-                                    )
-                                }
-                            } else {
-                                Text(
-                                    text = "Daily emergency override limit reached (0 / $maxDailyEmergencyOverrides left today). Resets at midnight.",
-                                    color = AccentCoral,
-                                    fontSize = 12.sp,
-                                    fontFamily = EditorialSans,
-                                    lineHeight = 18.sp,
-                                    modifier = Modifier.testTag("blocker_emergency_limit_reached_text")
-                                )
+                    EmergencyOverrideDrawerContent(
+                        appDisplayName = appDisplayName,
+                        remainingToday = emergencyOverridesRemainingToday,
+                        maxDaily = maxDailyEmergencyOverrides,
+                        selectedChip = selectedEmergencyChip,
+                        reasonText = emergencyReasonText,
+                        errorText = emergencyOverrideError,
+                        isHolding = isHoldingEmergency,
+                        holdProgress = emergencyHoldProgress,
+                        canInteract = true,
+                        exhaustedMessage = "Daily emergency override limit reached (0 / $maxDailyEmergencyOverrides left today). Resets at midnight.",
+                        testTagPrefix = "blocker",
+                        onChipSelected = { option ->
+                            selectedEmergencyChip = option
+                            emergencyOverrideError = null
+                            if (option != "Other") {
+                                emergencyReasonText = option
+                            } else if (emergencyReasonText in EMERGENCY_OVERRIDE_PRESET_REASONS) {
+                                emergencyReasonText = ""
                             }
-                        }
-                    }
+                        },
+                        onReasonChanged = {
+                            emergencyReasonText = it
+                            emergencyOverrideError = null
+                        },
+                        onHoldingChanged = { holding ->
+                            isHoldingEmergency = holding
+                        },
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
                 }
             }
         }

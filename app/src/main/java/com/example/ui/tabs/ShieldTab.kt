@@ -65,11 +65,13 @@ import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
+import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.model.FocusProgressState
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
 import com.example.ui.components.AppDailyLimitEditorSheet
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.DualAllowanceMetersStrip
 import com.example.ui.components.OpalBorderlessHeroHeader
 import com.example.ui.components.OpalGlassSurface
 import com.example.ui.components.OpalStaggeredReveal
@@ -432,65 +434,20 @@ fun ShieldTab(
                         )
                     }
 
-                    Column(
+                    // Dual-Meter Allowance Footer: Day Passes (timed) & Emergency Overrides (urgent, 5/day)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MonoSurface)
-                            .border(0.65.dp, OpalSpecularBorderBrush, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("shield_break_passes_card"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .testTag("shield_break_passes_card")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.HourglassBottom,
-                                    contentDescription = "Daily Break Passes",
-                                    tint = if (hasPasses) AccentTeal else AccentCoral,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Daily Break Passes (${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ breathing)",
-                                    color = MonoSilver,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    fontFamily = EditorialSans,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            repeat(DEFAULT_DAILY_BREAK_PASSES) { idx ->
-                                val isRemaining = idx < focusProgress.emergencySnoozePasses
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(
-                                            brush = if (isRemaining) {
-                                                OpalPrismLinearBrush
-                                            } else {
-                                                Brush.horizontalGradient(listOf(MonoSurfaceHighlight, MonoSurfaceHighlight))
-                                            }
-                                        )
-                                )
-                            }
-                        }
+                        DualAllowanceMetersStrip(
+                            dayPassesRemaining = focusProgress.emergencySnoozePasses,
+                            totalDailyPasses = DEFAULT_DAILY_BREAK_PASSES,
+                            emergencyOverridesRemaining = focusProgress.remainingEmergencyOverridesToday,
+                            maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+                            passesSubtitle = "${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ timed break",
+                            overridesSubtitle = "Urgent • No limit"
+                        )
                     }
                 }
             }
@@ -766,15 +723,15 @@ fun ShieldTab(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
                                         .background(MonoSurfaceHighlight)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth(breakFraction)
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(3.dp))
                                             .background(OpalPrismLinearBrush)
                                     )
                                 }
@@ -1338,20 +1295,20 @@ fun ShieldTab(
                                         )
                                     }
 
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
 
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(4.dp)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(3.dp))
                                             .background(MonoSurfaceHighlight)
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(app.limitProgress)
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(2.dp))
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(3.dp))
                                                 .background(
                                                     if (app.isLimitExceeded || app.isApproachingLimit) {
                                                         Brush.horizontalGradient(listOf(rowAccent, rowAccent))

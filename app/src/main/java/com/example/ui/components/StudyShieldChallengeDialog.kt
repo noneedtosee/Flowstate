@@ -880,237 +880,53 @@ private fun StudyShieldChallengeContent(
 
                 // Collapsible Manual Emergency Override Drawer
                 if (!isVerified) {
-                    OpalSecondaryPillButton(
+                    EmergencyOverrideTogglePill(
+                        remainingToday = challenge.emergencyOverridesRemainingToday,
+                        maxDaily = challenge.maxDailyEmergencyOverrides,
+                        expanded = showEmergencyDrawer,
+                        enabled = !isAnalyzing,
+                        shape = RoundedCornerShape(16.dp),
+                        testTag = "study_emergency_toggle_button",
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showEmergencyDrawer = !showEmergencyDrawer
-                        },
-                        enabled = !isAnalyzing,
-                        highlighted = showEmergencyDrawer,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("study_emergency_toggle_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "Emergency Override",
-                            tint = AccentCoral,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(7.dp))
-                        Text(
-                            text = "Manual Emergency Override (${challenge.emergencyOverridesRemainingToday}/${challenge.maxDailyEmergencyOverrides} left today)",
-                            color = if (challenge.emergencyOverridesRemainingToday > 0) MonoSilver else AccentCoral,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = if (showEmergencyDrawer) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = "Toggle Emergency Override",
-                            tint = MonoSilver,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
+                        }
+                    )
 
                     AnimatedVisibility(
                         visible = showEmergencyDrawer,
                         enter = fadeIn() + expandVertically(),
                         exit = fadeOut() + shrinkVertically()
                     ) {
-                        OpalGlassSurface(
-                            shape = RoundedCornerShape(20.dp),
-                            elevated = true,
-                            borderColor = AccentCoral,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (challenge.emergencyOverridesRemainingToday > 0) {
-                                    Text(
-                                        text = "Reserve overrides for genuine emergencies (no Day Pass needed, removes daily time limit). Enter a short reason (min 4 chars) and hold for 3 seconds.",
-                                        color = MonoSilver,
-                                        fontSize = 12.sp,
-                                        fontFamily = EditorialSans,
-                                        lineHeight = 17.sp
-                                    )
-
-                                    val emergencyOptions = remember { EMERGENCY_OVERRIDE_PRESET_REASONS + "Other" }
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                                    ) {
-                                        emergencyOptions.forEachIndexed { idx, option ->
-                                            val isSelected = selectedEmergencyChip == option
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .heightIn(min = 38.dp)
-                                                    .opalSpringClickable(
-                                                        enabled = !isAnalyzing,
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    ) {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        selectedEmergencyChip = option
-                                                        emergencyOverrideError = null
-                                                        if (option != "Other") {
-                                                            emergencyReasonText = option
-                                                        } else if (emergencyReasonText in EMERGENCY_OVERRIDE_PRESET_REASONS) {
-                                                            emergencyReasonText = ""
-                                                        }
-                                                    }
-                                                    .background(
-                                                        color = if (isSelected) AccentCoralSoft else OpalGlassCardElevated,
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    )
-                                                    .border(
-                                                        width = if (isSelected) 0.85.dp else 0.65.dp,
-                                                        brush = if (isSelected) {
-                                                            Brush.linearGradient(listOf(AccentCoral, AccentAmber))
-                                                        } else {
-                                                            OpalSpecularBorderBrush
-                                                        },
-                                                        shape = RoundedCornerShape(10.dp)
-                                                    )
-                                                    .padding(horizontal = 11.dp, vertical = 7.dp)
-                                                    .testTag("study_emergency_reason_chip_$idx")
-                                            ) {
-                                                Text(
-                                                    text = option,
-                                                    color = if (isSelected) MonoPureWhite else MonoSilver,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    fontFamily = EditorialSans
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    OutlinedTextField(
-                                        value = emergencyReasonText,
-                                        onValueChange = {
-                                            emergencyReasonText = it
-                                            emergencyOverrideError = null
-                                        },
-                                        singleLine = true,
-                                        enabled = !isAnalyzing,
-                                        placeholder = {
-                                            Text(
-                                                text = "Emergency reason (min 4 characters)...",
-                                                color = MonoDim,
-                                                fontSize = 12.sp,
-                                                fontFamily = EditorialSans
-                                            )
-                                        },
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = AccentCoral,
-                                            unfocusedBorderColor = MonoBorderHairline,
-                                            focusedTextColor = MonoPureWhite,
-                                            unfocusedTextColor = MonoPureWhite,
-                                            cursorColor = AccentCoral
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("study_emergency_reason_input")
-                                    )
-
-                                    if (!emergencyOverrideError.isNullOrBlank()) {
-                                        Text(
-                                            text = emergencyOverrideError.orEmpty(),
-                                            color = AccentCoral,
-                                            fontSize = 11.sp,
-                                            fontFamily = EditorialSans
-                                        )
-                                    }
-
-                                    val holdSecondsLeft = (((1f - emergencyHoldProgress) * 3f) + 0.99f)
-                                        .toInt()
-                                        .coerceIn(1, 3)
-
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(52.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(
-                                                if (canUseEmergencyOverride) AccentCoralSoft else MonoSurfaceHighlight
-                                            )
-                                            .border(
-                                                width = 0.85.dp,
-                                                color = if (canUseEmergencyOverride) {
-                                                    AccentCoral.copy(alpha = 0.65f)
-                                                } else {
-                                                    MonoBorderHairline
-                                                },
-                                                shape = RoundedCornerShape(16.dp)
-                                            )
-                                            .semantics {
-                                                contentDescription = "Hold 3 seconds to confirm emergency override"
-                                            }
-                                            .pointerInput(canUseEmergencyOverride) {
-                                                if (!canUseEmergencyOverride) return@pointerInput
-                                                detectTapGestures(
-                                                    onPress = {
-                                                        isHoldingEmergency = true
-                                                        try {
-                                                            tryAwaitRelease()
-                                                        } finally {
-                                                            isHoldingEmergency = false
-                                                        }
-                                                    }
-                                                )
-                                            }
-                                            .testTag("study_emergency_hold_button")
-                                    ) {
-                                        if (emergencyHoldProgress > 0f) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.CenterStart)
-                                                    .fillMaxHeight()
-                                                    .fillMaxWidth(emergencyHoldProgress.coerceIn(0f, 1f))
-                                                    .background(
-                                                        Brush.horizontalGradient(
-                                                            listOf(AccentCoral, AccentAmber)
-                                                        )
-                                                    )
-                                            )
-                                        }
-                                        Text(
-                                            text = when {
-                                                !hasValidEmergencyReason -> "Enter a short reason (4+ chars) to unlock"
-                                                isHoldingEmergency -> "Keep Holding (${holdSecondsLeft}s)..."
-                                                else -> "Hold 3s to Emergency Unlock"
-                                            },
-                                            color = if (canUseEmergencyOverride) MonoPureWhite else MonoMuted,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = EditorialSans
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = "Daily emergency override limit reached (0 / ${challenge.maxDailyEmergencyOverrides} left). Solve a Class 10 Maths question or keep ${challenge.targetApp.appName} shielded until midnight.",
-                                        color = AccentCoral,
-                                        fontSize = 12.sp,
-                                        fontFamily = EditorialSans,
-                                        lineHeight = 18.sp,
-                                        modifier = Modifier.testTag("study_emergency_limit_reached_text")
-                                    )
+                        EmergencyOverrideDrawerContent(
+                            appDisplayName = challenge.targetApp.appName,
+                            remainingToday = challenge.emergencyOverridesRemainingToday,
+                            maxDaily = challenge.maxDailyEmergencyOverrides,
+                            selectedChip = selectedEmergencyChip,
+                            reasonText = emergencyReasonText,
+                            errorText = emergencyOverrideError,
+                            isHolding = isHoldingEmergency,
+                            holdProgress = emergencyHoldProgress,
+                            canInteract = !isAnalyzing,
+                            exhaustedMessage = "Daily emergency override limit reached (0 / ${challenge.maxDailyEmergencyOverrides} left). Solve a Class 10 Maths question or keep ${challenge.targetApp.appName} shielded until midnight.",
+                            testTagPrefix = "study",
+                            onChipSelected = { option ->
+                                selectedEmergencyChip = option
+                                emergencyOverrideError = null
+                                if (option != "Other") {
+                                    emergencyReasonText = option
+                                } else if (emergencyReasonText in EMERGENCY_OVERRIDE_PRESET_REASONS) {
+                                    emergencyReasonText = ""
                                 }
+                            },
+                            onReasonChanged = {
+                                emergencyReasonText = it
+                                emergencyOverrideError = null
+                            },
+                            onHoldingChanged = { holding ->
+                                isHoldingEmergency = holding
                             }
-                        }
+                        )
                     }
                 }
             }
