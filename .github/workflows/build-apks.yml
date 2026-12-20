@@ -50,6 +50,10 @@ jobs:
           elif [ -f app/google-services.json ]; then
             RESTORED=true
             echo "Using repository app/google-services.json."
+          elif [ -f wear/google-services.json ]; then
+            cp wear/google-services.json app/google-services.json
+            RESTORED=true
+            echo "Using repository wear/google-services.json as fallback for app."
           elif [ -n "$FIREBASE_API_KEY" ]; then
             python3 - <<'PY'
           import json, os
@@ -125,21 +129,33 @@ jobs:
             python3 - <<'PY'
           import json, sys
           with open("app/google-services.json", "r", encoding="utf-8-sig") as f:
-              data = json.load(f)
+              raw = f.read().strip()
+          if not raw.startswith("{"):
+              sys.exit("Invalid GOOGLE_SERVICES_JSON secret: expected JSON starting with '{'.")
+          data = json.loads(raw)
           clients = data.get("client", [])
           if not clients:
               sys.exit("Invalid google-services.json: missing 'client' array.")
+          has_web_client = any(
+              oc.get("client_type") == 3
+              for c in clients
+              for oc in c.get("oauth_client", [])
+          )
+          if not has_web_client:
+              sys.exit("Invalid google-services.json: missing OAuth client_type 3 (required for Google Sign-In).")
           with open("app/google-services.json", "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
           PY
             cp app/google-services.json wear/google-services.json
             echo "Synced validated google-services.json to app and wear."
+            echo "FIREBASE_CONFIGURED=true" >> "$GITHUB_ENV"
           else
+            echo "FIREBASE_CONFIGURED=false" >> "$GITHUB_ENV"
             echo "::warning::Missing google-services.json! Add GOOGLE_SERVICES_JSON or FIREBASE_API_KEY secret in GitHub Repo Settings -> Secrets and variables -> Actions to enable Google Sign-In."
             {
               echo "### Google Sign-In Not Configured in This APK"
               echo "GitHub does not receive \`app/google-services.json\` during push because it contains a Firebase API key."
-              echo "To enable Google Sign-In in GitHub-built APKs, add **either** of these repository secrets in **Settings -> Secrets and variables -> Actions**:"
+              echo "To enable Google Sign-In and AI Maths verification in GitHub-built APKs, add **either** of these repository secrets in **Settings -> Secrets and variables -> Actions**:"
               echo "- \`GOOGLE_SERVICES_JSON\`: paste the full contents of \`app/google-services.json\` from AI Studio, **or**"
               echo "- \`FIREBASE_API_KEY\`: paste just the \`current_key\` value from \`app/google-services.json\`."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -168,6 +184,14 @@ jobs:
             --max-workers=2 \
             -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
             --stacktrace
+          if [ "$FIREBASE_CONFIGURED" = "true" ]; then
+            if [ -f app/build/generated/res/processDebugGoogleServices/values/values.xml ] && grep -q "default_web_client_id" app/build/generated/res/processDebugGoogleServices/values/values.xml; then
+              echo "### Google Sign-In & Firebase: ENABLED" >> "$GITHUB_STEP_SUMMARY"
+              echo "Verified default_web_client_id was generated into the phone APK."
+            else
+              echo "::warning::google-services.json was present, but default_web_client_id was not found in generated resources."
+            fi
+          fi
 
       - name: Upload Fossil Gen 6 Watch APK
         uses: actions/upload-artifact@v4

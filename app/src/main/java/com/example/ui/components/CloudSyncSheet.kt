@@ -11,10 +11,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +62,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
@@ -137,7 +141,7 @@ suspend fun performGoogleSignIn(context: Context): Result<FirebaseUser> {
         val webClientId = if (webClientIdRes != 0) activity.getString(webClientIdRes).trim() else ""
         if (webClientId.isEmpty() || FirebaseApp.getApps(activity).isEmpty()) {
             return Result.failure(
-                IllegalStateException("Google Sign-In is missing google-services.json in this GitHub APK. Add GOOGLE_SERVICES_JSON or FIREBASE_API_KEY to GitHub Actions Secrets, re-run the workflow, and install the new APK.")
+                IllegalStateException("Google Sign-In isn't configured in this GitHub APK yet. Add GOOGLE_SERVICES_JSON or FIREBASE_API_KEY in GitHub → Settings → Secrets → Actions, re-run the workflow, and install the new APK.")
             )
         }
 
@@ -232,9 +236,10 @@ fun GoogleSignInButton(
             contentColor = MonoPureBlack
         ),
         shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .testTag("google_sign_in_button")
     ) {
         if (isLoading) {
@@ -248,7 +253,9 @@ fun GoogleSignInButton(
                 text = "Signing in...",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = EditorialSans
+                fontFamily = EditorialSans,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         } else {
             Icon(
@@ -261,8 +268,12 @@ fun GoogleSignInButton(
             Text(
                 text = label,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = EditorialSans
+                fontFamily = EditorialSans,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

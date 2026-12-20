@@ -1234,7 +1234,7 @@ internal fun OnboardingGoalBackupStep(
                     }
                 } else {
                     GoogleSignInButton(
-                        label = "Connect Google Backup (Optional)",
+                        label = "Connect Google Backup",
                         onSignedIn = { user ->
                             onAuthStatusMessage("Connected ${user.email ?: "Google account"} for cloud backup.")
                         },
@@ -1245,12 +1245,26 @@ internal fun OnboardingGoalBackupStep(
                 }
 
                 if (!authStatusMessage.isNullOrBlank()) {
-                    Text(
-                        text = authStatusMessage,
-                        color = MonoOffWhite,
-                        fontSize = 12.sp,
-                        fontFamily = EditorialSans
-                    )
+                    val isConnectedMsg = authStatusMessage.startsWith("Connected ", ignoreCase = true)
+                    val bannerColor = if (isConnectedMsg) AccentTealSoft else AccentAmberSoft.copy(alpha = 0.7f)
+                    val borderTint = if (isConnectedMsg) AccentTeal.copy(alpha = 0.45f) else AccentAmber.copy(alpha = 0.45f)
+                    val textTint = if (isConnectedMsg) AccentTeal else MonoOffWhite
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(bannerColor)
+                            .border(0.7.dp, borderTint, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = authStatusMessage,
+                            color = textTint,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            fontFamily = EditorialSans
+                        )
+                    }
                 }
             }
         }
