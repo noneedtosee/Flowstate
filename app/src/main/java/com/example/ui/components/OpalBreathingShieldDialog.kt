@@ -100,6 +100,8 @@ import com.example.model.EMERGENCY_OVERRIDE_PRESET_REASONS
 import com.example.model.FocusTier
 import com.example.model.PREDEFINED_UNLOCK_REASONS
 import com.example.model.ShieldPolicyRules
+import com.example.model.generateBreakMathQuestion
+import com.example.model.requiredBreakMathQuestions
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentCoral
 import com.example.ui.theme.AccentCoralSoft
@@ -150,6 +152,8 @@ fun OpalBreathingShieldDialog(
     isPowerSaveMode: Boolean = false,
     emergencyOverridesRemainingToday: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
     maxDailyEmergencyOverrides: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+    isNonStudentMode: Boolean = false,
+    onOpenMathOptOut: () -> Unit = {},
     onStayFocused: () -> Unit,
     onTakeBreak: (Int, String) -> Unit,
     onEmergencyOverride: (String) -> Boolean = { false },
@@ -176,6 +180,8 @@ fun OpalBreathingShieldDialog(
             isPowerSaveMode = isPowerSaveMode,
             emergencyOverridesRemainingToday = emergencyOverridesRemainingToday,
             maxDailyEmergencyOverrides = maxDailyEmergencyOverrides,
+            isNonStudentMode = isNonStudentMode,
+            onOpenMathOptOut = onOpenMathOptOut,
             onStayFocused = onStayFocused,
             onUnlockForMinutes = onTakeBreak,
             onEmergencyOverride = onEmergencyOverride,
@@ -200,6 +206,8 @@ fun FullScreenAppBlockerContent(
     isPowerSaveMode: Boolean = false,
     emergencyOverridesRemainingToday: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
     maxDailyEmergencyOverrides: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+    isNonStudentMode: Boolean = false,
+    onOpenMathOptOut: () -> Unit = {},
     onStayFocused: () -> Unit,
     onUnlockForMinutes: (Int, String) -> Unit,
     onEmergencyOverride: (String) -> Boolean = { false },
@@ -266,12 +274,33 @@ fun FullScreenAppBlockerContent(
             else -> selectedPredefinedReason.orEmpty()
         }
     }
+    val requiredMathQuestions = remember(selectedUnlockMinutes, isNonStudentMode) {
+        if (isNonStudentMode) 0 else requiredBreakMathQuestions(selectedUnlockMinutes)
+    }
+    var solvedMathCount by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableIntStateOf(0)
+    }
+    var currentMathQuestion by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf(generateBreakMathQuestion(selectedUnlockMinutes, questionIndex = 0))
+    }
+    var mathAnswerInput by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf("")
+    }
+    var mathErrorMessage by remember(blockedApp?.packageName, isTimeLimitExpired) {
+        mutableStateOf<String?>(null)
+    }
+    val isMathSolved = isNonStudentMode || solvedMathCount >= requiredMathQuestions
+
     val hasValidReason = selectedPredefinedReason != null
     val hasRemainingPass = snoozePassesRemaining > 0
     val isBreathingComplete = breathingSecondsLeft <= 0
     val isCooldownActive = liveCooldownMillis > 0L
     val canInputOptions = !isStrictLock && hasRemainingPass
-    val canUnlockTemporarily = canInputOptions && hasValidReason && isBreathingComplete && !isCooldownActive
+    val canUnlockTemporarily = canInputOptions &&
+        hasValidReason &&
+        isBreathingComplete &&
+        !isCooldownActive &&
+        isMathSolved
 
     val trimmedEmergencyReason = emergencyReasonText.trim()
     val hasValidEmergencyReason = trimmedEmergencyReason.length >= 4
@@ -607,7 +636,11 @@ fun FullScreenAppBlockerContent(
                                                 fontFamily = BrandDisplay
                                             )
                                             Text(
-                                                text = "Uses 1 Day Pass • Auto-shields at zero",
+                                                text = if (isNonStudentMode) {
+                                                    "Uses 1 Day Pass • Math off (Non-Student)"
+                                                } else {
+                                                    "Uses 1 Day Pass • $requiredMathQuestions math ${if (requiredMathQuestions == 1) "Q" else "Qs"}"
+                                                },
                                                 color = MonoMuted,
                                                 fontSize = 10.sp,
                                                 fontFamily = EditorialSans
@@ -899,6 +932,53 @@ fun FullScreenAppBlockerContent(
                                         )
                                     }
                                 }
+
+                                if (!isNonStudentMode && canInputOptions && isBreathingComplete && hasValidReason && !isCooldownActive) {
+                                    InlineBreakMathGate(
+                                        currentQuestion = currentMathQuestion,
+                                        solvedCount = solvedMathCount.coerceAtMost(requiredMathQuestions),
+                                        requiredCount = requiredMathQuestions,
+                                        answerInput = mathAnswerInput,
+                                        errorMessage = mathErrorMessage,
+                                        onAnswerChange = { updated ->
+                                            mathAnswerInput = updated
+                                            mathErrorMessage = null
+                                        },
+                                        onSubmitAnswer = {
+                                            val parsed = mathAnswerInput.trim().toIntOrNull()
+                                            if (parsed == null) {
+                                                mathErrorMessage = "Enter a valid number."
+                                            } else if (parsed == currentMathQuestion.answer) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                val nextSolved = solvedMathCount + 1
+                                                solvedMathCount = nextSolved
+                                                mathAnswerInput = ""
+                                                mathErrorMessage = null
+                                                if (nextSolved < requiredMathQuestions) {
+                                                    currentMathQuestion = generateBreakMathQuestion(
+                                                        minutes = selectedUnlockMinutes,
+                                                        questionIndex = nextSolved,
+                                                        excludePrompt = currentMathQuestion.prompt
+                                                    )
+                                                }
+                                            } else {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                mathAnswerInput = ""
+                                                mathErrorMessage = "Not quite right — try again."
+                                            }
+                                        },
+                                        onSwapQuestion = {
+                                            mathAnswerInput = ""
+                                            mathErrorMessage = null
+                                            currentMathQuestion = generateBreakMathQuestion(
+                                                minutes = selectedUnlockMinutes,
+                                                questionIndex = solvedMathCount,
+                                                excludePrompt = currentMathQuestion.prompt
+                                            )
+                                        },
+                                        onOpenMathOptOut = onOpenMathOptOut
+                                    )
+                                }
                             }
                         }
 
@@ -928,6 +1008,7 @@ fun FullScreenAppBlockerContent(
                                     isCooldownActive -> "COOLDOWN (${ShieldPolicyRules.formatRemainingClock(liveCooldownMillis)})"
                                     !isBreathingComplete -> "BREATHE TO UNLOCK (${breathingSecondsLeft}S)"
                                     !hasValidReason -> "SELECT A REASON ABOVE TO UNLOCK"
+                                    !isMathSolved -> "SOLVE MATH (${solvedMathCount}/$requiredMathQuestions) TO UNLOCK"
                                     else -> "USE PASS • UNLOCK FOR $selectedUnlockMinutes MIN"
                                 },
                                 fontSize = 11.sp,

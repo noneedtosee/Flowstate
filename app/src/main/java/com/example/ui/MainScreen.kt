@@ -64,7 +64,10 @@ import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.ui.components.ApexBottomNavBar
 import com.example.ui.components.ApexNavDestination
 import com.example.ui.components.ApexSideNavRail
+import com.example.ui.components.BirthdayCelebrationDialog
+import com.example.ui.components.BirthdayDateSheetDialog
 import com.example.ui.components.CloudSyncDialog
+import com.example.ui.components.MathOptOutConfirmDialog
 import com.example.ui.components.FlowstateBreathingBrandLogo
 import com.example.ui.components.GuidedOnboardingDialog
 import com.example.ui.components.LiveSessionMiniPill
@@ -150,9 +153,15 @@ fun MainScreen(
     val todayIntention by viewModel.todayIntention.collectAsState()
     val breathState by viewModel.breathState.collectAsState()
     val shieldStudyChallenge by viewModel.shieldStudyChallenge.collectAsState()
+    val isNonStudentMode by viewModel.isNonStudentMode.collectAsState()
+    val birthDateIso by viewModel.birthDateIso.collectAsState()
+    val isBirthDateLocked by viewModel.isBirthDateLocked.collectAsState()
+    val pendingBirthdayCelebrationYear by viewModel.pendingBirthdayCelebrationYear.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
+    var showBirthdayPickerDialog by remember { mutableStateOf(false) }
+    var showMathOptOutDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -587,11 +596,46 @@ fun MainScreen(
             permissionsStatus = permissionsStatus,
             isWatchSyncRunning = watchBridgeState.isRunning,
             dailyFocusGoalMinutes = focusProgress.dailyFocusGoalMinutes,
+            birthDateIso = birthDateIso,
+            isBirthDateLocked = isBirthDateLocked,
+            isNonStudentMode = isNonStudentMode,
             onSetDailyFocusGoalMinutes = { viewModel.setDailyFocusGoalMinutes(it) },
+            onOpenBirthdayPicker = { showBirthdayPickerDialog = true },
+            onRequestDisableMath = { showMathOptOutDialog = true },
+            onEnableMath = { viewModel.setNonStudentMode(false) },
             onOpenSetupGuide = { viewModel.reopenOnboarding() },
             onOpenWatchSync = { showWatchSyncDialog = true },
             onOpenCloudSync = { showCloudSyncDialog = true },
             onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    // Universal Birthday Date Picker (every user gets annual notification + +1,000 bonus pts)
+    if (showBirthdayPickerDialog) {
+        BirthdayDateSheetDialog(
+            onSaveBirthDate = { iso -> viewModel.saveBirthDate(iso) },
+            onDismiss = { showBirthdayPickerDialog = false }
+        )
+    }
+
+    // 3-Step Confirmation to Disable Math Solving (no DOB age gate)
+    if (showMathOptOutDialog) {
+        MathOptOutConfirmDialog(
+            onConfirmDisableMath = {
+                viewModel.setNonStudentMode(true)
+                showMathOptOutDialog = false
+            },
+            onDismiss = { showMathOptOutDialog = false }
+        )
+    }
+
+    // Annual In-App Happy Birthday Celebration Card
+    if (pendingBirthdayCelebrationYear > 0) {
+        BirthdayCelebrationDialog(
+            year = pendingBirthdayCelebrationYear,
+            totalPoints = focusProgress.displayTotalPoints,
+            birthdayBonusPoints = focusProgress.birthdayBonusPoints,
+            onDismiss = { viewModel.dismissBirthdayCelebration() }
         )
     }
 
@@ -651,6 +695,8 @@ fun MainScreen(
             isPowerSaveMode = isPowerSaveMode,
             emergencyOverridesRemainingToday = focusProgress.remainingEmergencyOverridesToday,
             maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+            isNonStudentMode = isNonStudentMode,
+            onOpenMathOptOut = { showMathOptOutDialog = true },
             onStayFocused = {
                 viewModel.recordTemptationResisted(simulatedForegroundApp?.appName)
                 viewModel.dismissSimulation()

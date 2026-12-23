@@ -316,7 +316,11 @@ fun StatsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${focusProgress.careerPoints} pts • ${focusProgress.capturedAsteroids.size} captured",
+                                text = if (focusProgress.birthdayBonusPoints > 0) {
+                                    "${focusProgress.displayTotalPoints} pts (incl. ${focusProgress.birthdayBonusPoints} bday) • ${focusProgress.capturedAsteroids.size} captured"
+                                } else {
+                                    "${focusProgress.careerPoints} pts • ${focusProgress.capturedAsteroids.size} captured"
+                                },
                                 color = MonoSilver,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,

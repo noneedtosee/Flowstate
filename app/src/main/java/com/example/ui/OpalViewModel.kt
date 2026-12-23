@@ -81,6 +81,10 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val isPowerSaveMode: StateFlow<Boolean> = repository.isPowerSaveMode
     val todayIntention: StateFlow<DailyIntentionEntry> = repository.todayIntention
     val dailyIntentionHistory: StateFlow<List<DailyIntentionEntry>> = repository.dailyIntentionHistory
+    val isNonStudentMode: StateFlow<Boolean> = repository.isNonStudentMode
+    val birthDateIso: StateFlow<String> = repository.birthDateIso
+    val isBirthDateLocked: StateFlow<Boolean> = repository.isBirthDateLocked
+    val pendingBirthdayCelebrationYear: StateFlow<Int> = repository.pendingBirthdayCelebrationYear
 
     private val mathBankRepository by lazy { MathQuestionBankRepository.getInstance(application) }
     private val mathSolutionVerifier by lazy { MathSolutionVerifier(application) }
@@ -115,6 +119,19 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
         repository.refreshPowerStates()
         repository.onForegroundAppChanged(getApplication<Application>().packageName)
         repository.checkExpiredBreaks()
+        repository.checkAndTriggerBirthday()
+    }
+
+    fun setNonStudentMode(enabled: Boolean) {
+        repository.setNonStudentMode(enabled)
+    }
+
+    fun saveBirthDate(isoDate: String): Boolean {
+        return repository.saveBirthDate(isoDate)
+    }
+
+    fun dismissBirthdayCelebration() {
+        repository.dismissBirthdayCelebration()
     }
 
     fun claimDailyCheckIn() {

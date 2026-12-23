@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Flag
@@ -48,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.compat.SystemPermissionsStatus
+import com.example.model.BIRTHDAY_BONUS_POINTS
+import com.example.model.formatBirthDateDisplay
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -72,7 +76,13 @@ fun SettingsAndSyncDialog(
     permissionsStatus: SystemPermissionsStatus,
     isWatchSyncRunning: Boolean,
     dailyFocusGoalMinutes: Int,
+    birthDateIso: String = "",
+    isBirthDateLocked: Boolean = false,
+    isNonStudentMode: Boolean = false,
     onSetDailyFocusGoalMinutes: (Int) -> Unit,
+    onOpenBirthdayPicker: () -> Unit = {},
+    onRequestDisableMath: () -> Unit = {},
+    onEnableMath: () -> Unit = {},
     onOpenSetupGuide: () -> Unit,
     onOpenWatchSync: () -> Unit,
     onOpenCloudSync: () -> Unit,
@@ -183,6 +193,48 @@ fun SettingsAndSyncDialog(
                     onClick = {
                         onDismiss()
                         onOpenCloudSync()
+                    }
+                )
+
+                SettingsActionRow(
+                    icon = Icons.Default.Cake,
+                    title = "Birthday Celebration",
+                    subtitle = if (isBirthDateLocked) {
+                        "${formatBirthDateDisplay(birthDateIso)} • +$BIRTHDAY_BONUS_POINTS pts yearly"
+                    } else {
+                        "Add your birthday for a yearly notification & +$BIRTHDAY_BONUS_POINTS pts"
+                    },
+                    badgeText = if (isBirthDateLocked) "Saved" else "Add DOB",
+                    badgeAccent = AccentAmber,
+                    badgeBg = AccentAmberSoft,
+                    testTag = "settings_birthday_row",
+                    onClick = {
+                        if (!isBirthDateLocked) {
+                            onDismiss()
+                            onOpenBirthdayPicker()
+                        }
+                    }
+                )
+
+                SettingsActionRow(
+                    icon = Icons.Default.Calculate,
+                    title = "Day Pass Math Gate",
+                    subtitle = if (isNonStudentMode) {
+                        "Off (Non-Student) • Tap to turn math back on"
+                    } else {
+                        "On (1–3 Qs by break length) • Tap to turn off (3 checks)"
+                    },
+                    badgeText = if (isNonStudentMode) "Off" else "On",
+                    badgeAccent = if (isNonStudentMode) MonoSilver else AccentTeal,
+                    badgeBg = if (isNonStudentMode) MonoSurfaceElevated else AccentTealSoft,
+                    testTag = "settings_math_mode_row",
+                    onClick = {
+                        if (isNonStudentMode) {
+                            onEnableMath()
+                        } else {
+                            onDismiss()
+                            onRequestDisableMath()
+                        }
                     }
                 )
 

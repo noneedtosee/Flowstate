@@ -9,10 +9,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.data.OpalRepository
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
 import com.example.ui.components.FullScreenAppBlockerContent
+import com.example.ui.components.MathOptOutConfirmDialog
 import com.example.ui.theme.ApexFocusTheme
 
 class AppBlockerActivity : ComponentActivity() {
@@ -32,6 +36,8 @@ class AppBlockerActivity : ComponentActivity() {
                 val focusProgress by repository.focusProgress.collectAsState()
                 val isTimeLimitReblock by repository.isTimeLimitReblock.collectAsState()
                 val isPowerSaveMode by repository.isPowerSaveMode.collectAsState()
+                val isNonStudentMode by repository.isNonStudentMode.collectAsState()
+                var showMathOptOutDialog by remember { mutableStateOf(false) }
 
                 LaunchedEffect(decision?.shouldBlock) {
                     if (decision?.shouldBlock != true) {
@@ -59,6 +65,8 @@ class AppBlockerActivity : ComponentActivity() {
                         isPowerSaveMode = isPowerSaveMode,
                         emergencyOverridesRemainingToday = focusProgress.remainingEmergencyOverridesToday,
                         maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+                        isNonStudentMode = isNonStudentMode,
+                        onOpenMathOptOut = { showMathOptOutDialog = true },
                         onStayFocused = {
                             repository.recordTemptationResisted(appName = blockedApp?.appName)
                             exitToHomeScreen()
@@ -82,6 +90,16 @@ class AppBlockerActivity : ComponentActivity() {
                             }
                             unlocked
                         }
+                    )
+                }
+
+                if (showMathOptOutDialog) {
+                    MathOptOutConfirmDialog(
+                        onConfirmDisableMath = {
+                            repository.setNonStudentMode(true)
+                            showMathOptOutDialog = false
+                        },
+                        onDismiss = { showMathOptOutDialog = false }
                     )
                 }
             }

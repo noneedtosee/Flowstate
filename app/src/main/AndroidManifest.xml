@@ -144,6 +144,11 @@
                 android:resource="@xml/flowstate_quick_bar_widget_info" />
         </receiver>
 
+        <!-- Internal Daily Birthday Celebration Check Receiver -->
+        <receiver
+            android:name=".service.BirthdayReminderReceiver"
+            android:exported="false" />
+
         <!-- App-scoped FileProvider for Study Shield camera photo captures -->
         <provider
             android:name="androidx.core.content.FileProvider"

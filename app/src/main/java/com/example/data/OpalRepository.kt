@@ -59,10 +59,15 @@ import com.example.model.computeWeeklyBudgetProgress
 import com.example.model.currentLocalDateKey
 import com.example.model.defaultMilestones
 import com.example.model.formatSummaryMinutes
+import com.example.model.BIRTHDAY_BONUS_POINTS
+import com.example.model.isBirthdayToday
+import com.example.model.parseBirthDateIso
+import com.example.service.BirthdayNotificationHelper
 import com.example.service.OpalBlockerService
 import com.example.service.UsageStatsHelper
 import com.example.service.WhatsAppNotificationListenerService
 import com.example.wearsync.WearablePhoneSyncManager
+import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -162,6 +167,18 @@ class OpalRepository private constructor(private val context: Context) {
 
     private val _focusProgress = MutableStateFlow(FocusProgressState())
     val focusProgress: StateFlow<FocusProgressState> = _focusProgress.asStateFlow()
+
+    private val _isNonStudentMode = MutableStateFlow(false)
+    val isNonStudentMode: StateFlow<Boolean> = _isNonStudentMode.asStateFlow()
+
+    private val _birthDateIso = MutableStateFlow("")
+    val birthDateIso: StateFlow<String> = _birthDateIso.asStateFlow()
+
+    private val _isBirthDateLocked = MutableStateFlow(false)
+    val isBirthDateLocked: StateFlow<Boolean> = _isBirthDateLocked.asStateFlow()
+
+    private val _pendingBirthdayCelebrationYear = MutableStateFlow(0)
+    val pendingBirthdayCelebrationYear: StateFlow<Int> = _pendingBirthdayCelebrationYear.asStateFlow()
 
     private val _activeBlockDecision = MutableStateFlow<BlockDecision?>(null)
     val activeBlockDecision: StateFlow<BlockDecision?> = _activeBlockDecision.asStateFlow()
@@ -286,6 +303,10 @@ class OpalRepository private constructor(private val context: Context) {
         loadDailyIntentionsFromPrefs()
         refreshPermissions()
         _isOnboardingDialogOpen.value = !_onboardingState.value.hasCompletedOnboarding
+        if (_birthDateIso.value.isNotBlank()) {
+            BirthdayNotificationHelper.scheduleDailyCheck(context)
+            checkAndTriggerBirthday()
+        }
         refreshUsageStatsAsync(force = true)
     }
 
@@ -3381,8 +3402,18 @@ class OpalRepository private constructor(private val context: Context) {
         try {
             val prefs = context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
             val todayKey = currentLocalDateKey(nowMillis)
+            _isNonStudentMode.value = prefs.getBoolean("isNonStudentMode", false)
+            _birthDateIso.value = prefs.getString("birthDateIso", "") ?: ""
+            _isBirthDateLocked.value = prefs.getBoolean("isBirthDateLocked", false)
+            _pendingBirthdayCelebrationYear.value = prefs.getInt("pendingBirthdayCelebrationYear", 0)
+            val birthdayBonus = prefs.getInt("birthdayBonusPoints", 0).coerceAtLeast(0)
+            val lastBdayYear = prefs.getInt("lastBirthdayRewardYear", 0).coerceAtLeast(0)
             if (!prefs.contains("careerPoints") && !prefs.contains("capturedAsteroids")) {
-                _focusProgress.value = FocusProgressState(dailyResetDateKey = todayKey)
+                _focusProgress.value = FocusProgressState(
+                    dailyResetDateKey = todayKey,
+                    birthdayBonusPoints = birthdayBonus,
+                    lastBirthdayRewardYear = lastBdayYear
+                )
                 return
             }
             val storedTodayKey = prefs.getString("dailyResetDateKey", null)
@@ -3488,7 +3519,9 @@ class OpalRepository private constructor(private val context: Context) {
                 capturedAsteroids = parsedAsteroids,
                 equippedAsteroidId = equippedId,
                 emergencyOverridesUsedToday = emergencyOverridesToday,
-                mathChallengesSolvedTotal = mathSolvedTotal
+                mathChallengesSolvedTotal = mathSolvedTotal,
+                birthdayBonusPoints = birthdayBonus,
+                lastBirthdayRewardYear = lastBdayYear
             )
             _focusProgress.value = loadedState
             _focusSession.value = _focusSession.value.copy(
@@ -3553,12 +3586,106 @@ class OpalRepository private constructor(private val context: Context) {
                 .putString("capturedAsteroids", asteroidsArr.toString())
                 .putInt("emergencyOverridesUsedToday", state.emergencyOverridesUsedToday)
                 .putInt("mathChallengesSolvedTotal", state.mathChallengesSolvedTotal)
+                .putInt("birthdayBonusPoints", state.birthdayBonusPoints)
+                .putInt("lastBirthdayRewardYear", state.lastBirthdayRewardYear)
             if (state.equippedAsteroidId != null) {
                 editor.putString("equippedAsteroidId", state.equippedAsteroidId)
             } else {
                 editor.remove("equippedAsteroidId")
             }
             editor.apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setNonStudentMode(enabled: Boolean) {
+        _isNonStudentMode.value = enabled
+        try {
+            context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("isNonStudentMode", enabled)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveBirthDate(
+        isoDate: String,
+        today: LocalDate = LocalDate.now()
+    ): Boolean {
+        val parsed = parseBirthDateIso(isoDate, today) ?: return false
+        if (_isBirthDateLocked.value) return false
+        val normalized = parsed.toString()
+        _birthDateIso.value = normalized
+        _isBirthDateLocked.value = true
+        try {
+            context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("birthDateIso", normalized)
+                .putBoolean("isBirthDateLocked", true)
+                .apply()
+        } catch (_: Exception) {
+        }
+        BirthdayNotificationHelper.scheduleDailyCheck(context)
+        checkAndTriggerBirthday(today = today, sendNotificationIfMatched = true)
+        return true
+    }
+
+    /**
+     * Checks once per calendar year whether today is the user's birthday (leap-year safe).
+     * Awards +1,000 pts into [FocusProgressState.birthdayBonusPoints] ONLY — never touches
+     * [FocusProgressState.careerPoints], so birthday gifts NEVER unlock gems or advance gem levels.
+     */
+    fun checkAndTriggerBirthday(
+        today: LocalDate = LocalDate.now(),
+        sendNotificationIfMatched: Boolean = true
+    ): Boolean {
+        val dob = _birthDateIso.value
+        if (dob.isBlank() || !isBirthdayToday(dob, today)) return false
+
+        val prefs = context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+        val current = _focusProgress.value
+        var rewardedNow = false
+
+        if (current.lastBirthdayRewardYear < today.year) {
+            val updated = current.copy(
+                birthdayBonusPoints = current.birthdayBonusPoints + BIRTHDAY_BONUS_POINTS,
+                lastBirthdayRewardYear = today.year
+            )
+            _focusProgress.value = updated
+            saveFocusProgressToPrefs(updated)
+            _pendingBirthdayCelebrationYear.value = today.year
+            try {
+                prefs.edit()
+                    .putInt("pendingBirthdayCelebrationYear", today.year)
+                    .apply()
+            } catch (_: Exception) {
+            }
+            rewardedNow = true
+        }
+
+        val lastNotifiedYear = prefs.getInt("lastBirthdayNotificationYear", 0)
+        if (sendNotificationIfMatched && lastNotifiedYear < today.year) {
+            val posted = BirthdayNotificationHelper.postBirthdayNotification(context)
+            if (posted || rewardedNow) {
+                try {
+                    prefs.edit()
+                        .putInt("lastBirthdayNotificationYear", today.year)
+                        .apply()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return rewardedNow
+    }
+
+    fun dismissBirthdayCelebration() {
+        _pendingBirthdayCelebrationYear.value = 0
+        try {
+            context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("pendingBirthdayCelebrationYear", 0)
+                .apply()
         } catch (_: Exception) {
         }
     }

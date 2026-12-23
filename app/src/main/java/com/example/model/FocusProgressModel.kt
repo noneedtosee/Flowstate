@@ -272,8 +272,19 @@ data class FocusProgressState(
     val capturedAsteroids: List<CapturedAsteroidGem> = emptyList(),
     val equippedAsteroidId: String? = null,
     val emergencyOverridesUsedToday: Int = 0,
-    val mathChallengesSolvedTotal: Int = 0
+    val mathChallengesSolvedTotal: Int = 0,
+    /**
+     * Separate bonus pool for the annual birthday gift (+1,000 pts).
+     * Intentionally excluded from careerPoints so birthday points NEVER unlock gems
+     * or advance gem growth levels. Every other earned point goes to careerPoints.
+     */
+    val birthdayBonusPoints: Int = 0,
+    val lastBirthdayRewardYear: Int = 0
 ) {
+    /** Combined total shown to users; gem unlocks/tiers strictly read [careerPoints]. */
+    val displayTotalPoints: Int
+        get() = (careerPoints + birthdayBonusPoints).coerceAtLeast(0)
+
     val currentTier: FocusTier
         get() = FocusTier.values().lastOrNull { careerPoints >= it.thresholdPoints } ?: FocusTier.INITIATE
 
