@@ -135,10 +135,10 @@ fun GuidedOnboardingDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "STEP ${stepIndex + 1} OF $totalSteps • ${stepTitles[stepIndex]}",
                                     color = AccentTeal,

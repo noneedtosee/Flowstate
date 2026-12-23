@@ -588,37 +588,64 @@ fun FullScreenAppBlockerContent(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // Break Duration Header + Tactile +/- Steppers
-                                Row(
+                                // Break Duration Header + Balanced Tactile +/- Steppers
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column {
-                                        Text(
-                                            text = "Timed break limit",
-                                            color = MonoPureWhite,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = BrandDisplay
-                                        )
-                                        Text(
-                                            text = "Uses 1 Day Pass • Auto-shields at zero",
-                                            color = MonoMuted,
-                                            fontSize = 10.sp,
-                                            fontFamily = EditorialSans
-                                        )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Timed break limit",
+                                                color = MonoPureWhite,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = BrandDisplay
+                                            )
+                                            Text(
+                                                text = "Uses 1 Day Pass • Auto-shields at zero",
+                                                color = MonoMuted,
+                                                fontSize = 10.sp,
+                                                fontFamily = EditorialSans
+                                            )
+                                        }
+
+                                        Surface(
+                                            color = AccentTealSoft,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(0.8.dp, OpalActiveBorderBrush)
+                                        ) {
+                                            Text(
+                                                text = "$selectedUnlockMinutes MIN",
+                                                color = AccentTeal,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                                modifier = Modifier
+                                                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                                                    .testTag("blocker_selected_minutes_text")
+                                            )
+                                        }
                                     }
 
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
+                                                .weight(1f)
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 40.dp)
+                                                .heightIn(min = 38.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions && selectedUnlockMinutes > 1,
                                                     shape = RoundedCornerShape(10.dp)
@@ -636,33 +663,18 @@ fun FullScreenAppBlockerContent(
                                                 color = if (canInputOptions && selectedUnlockMinutes > 1) MonoPureWhite else MonoMuted,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                fontFamily = PrecisionMono
-                                            )
-                                        }
-
-                                        Surface(
-                                            color = AccentTealSoft,
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(0.8.dp, OpalActiveBorderBrush)
-                                        ) {
-                                            Text(
-                                                text = "$selectedUnlockMinutes MIN",
-                                                color = AccentTeal,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Black,
                                                 fontFamily = PrecisionMono,
-                                                style = TextStyle(fontFeatureSettings = "tnum"),
-                                                modifier = Modifier
-                                                    .padding(horizontal = 11.dp, vertical = 8.dp)
-                                                    .testTag("blocker_selected_minutes_text")
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
 
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
+                                                .weight(1f)
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 40.dp)
+                                                .heightIn(min = 38.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions && selectedUnlockMinutes < 60,
                                                     shape = RoundedCornerShape(10.dp)
@@ -680,43 +692,44 @@ fun FullScreenAppBlockerContent(
                                                 color = if (canInputOptions && selectedUnlockMinutes < 60) MonoPureWhite else MonoMuted,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                fontFamily = PrecisionMono
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
                                 }
 
-                                // Compact Quick Break Chips
+                                // Compact Quick Break Chips (distributed evenly across width)
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     presetMinutes.forEach { mins ->
                                         val isSelected = selectedUnlockMinutes == mins
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
+                                                .weight(1f)
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 40.dp)
+                                                .heightIn(min = 36.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 ) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     selectedUnlockMinutes = mins
                                                 }
                                                 .background(
                                                     color = if (isSelected) MonoPureWhite else OpalGlassCardElevated,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 )
                                                 .border(
                                                     width = if (isSelected) 0.85.dp else 0.65.dp,
                                                     brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 )
-                                                .padding(horizontal = 13.dp, vertical = 7.dp)
+                                                .padding(horizontal = 4.dp, vertical = 7.dp)
                                                 .testTag("blocker_duration_chip_$mins")
                                         ) {
                                             Text(
@@ -724,7 +737,9 @@ fun FullScreenAppBlockerContent(
                                                 color = if (isSelected) MonoPureBlack else MonoSilver,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Black,
-                                                fontFamily = PrecisionMono
+                                                fontFamily = PrecisionMono,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -743,8 +758,8 @@ fun FullScreenAppBlockerContent(
 
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     PREDEFINED_UNLOCK_REASONS.forEachIndexed { index, option ->
                                         val isSelected = selectedPredefinedReason == option
@@ -752,24 +767,24 @@ fun FullScreenAppBlockerContent(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
-                                                .heightIn(min = 38.dp)
+                                                .heightIn(min = 34.dp)
                                                 .opalSpringClickable(
                                                     enabled = canInputOptions,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 ) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     selectedPredefinedReason = option
                                                 }
                                                 .background(
                                                     color = if (isSelected) AccentTealSoft else OpalGlassCardElevated,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 )
                                                 .border(
                                                     width = if (isSelected) 0.85.dp else 0.65.dp,
                                                     brush = if (isSelected) OpalActiveBorderBrush else OpalSpecularBorderBrush,
-                                                    shape = RoundedCornerShape(11.dp)
+                                                    shape = RoundedCornerShape(10.dp)
                                                 )
-                                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                                .padding(horizontal = 11.dp, vertical = 6.dp)
                                                 .testTag("blocker_reason_chip_$index")
                                         ) {
                                             Text(
@@ -777,7 +792,9 @@ fun FullScreenAppBlockerContent(
                                                 color = if (isSelected) MonoPureWhite else MonoSilver,
                                                 fontSize = 11.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                                fontFamily = EditorialSans
+                                                fontFamily = EditorialSans,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -820,7 +837,7 @@ fun FullScreenAppBlockerContent(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
@@ -836,7 +853,9 @@ fun FullScreenAppBlockerContent(
                                             },
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontFamily = EditorialSans
+                                            fontFamily = EditorialSans,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         Text(
                                             text = when {
@@ -852,6 +871,8 @@ fun FullScreenAppBlockerContent(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Black,
                                             fontFamily = PrecisionMono,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             style = TextStyle(fontFeatureSettings = "tnum")
                                         )
                                     }

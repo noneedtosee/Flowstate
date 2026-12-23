@@ -337,22 +337,24 @@ fun GuidedBreathCard(
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Pre-Focus Breath Reset",
                         color = MonoPureWhite,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = EditorialSans
+                        fontFamily = EditorialSans,
+                        maxLines = 2
                     )
                     Text(
                         text = "Steady your nervous system before locking in",
                         color = MonoMuted,
                         fontSize = 11.sp,
-                        fontFamily = EditorialSans
+                        fontFamily = EditorialSans,
+                        maxLines = 2
                     )
                 }
 
@@ -367,6 +369,8 @@ fun GuidedBreathCard(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = EditorialSans,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }

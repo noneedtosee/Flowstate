@@ -2,6 +2,9 @@ name: Build Flowstate Phone & Fossil Gen 6 APKs
 
 on:
   push:
+  schedule:
+    # 1st of every month at 09:00 UTC
+    - cron: "0 9 1 * *"
   workflow_dispatch:
     inputs:
       export_new_keystore:

@@ -1088,10 +1088,10 @@ internal fun OnboardingGoalBackupStep(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${selectedWeeklyMinutes / 60}h / week",
                                 color = MonoPureWhite,
@@ -1117,6 +1117,8 @@ internal fun OnboardingGoalBackupStep(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = PrecisionMono,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }

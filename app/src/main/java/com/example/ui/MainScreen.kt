@@ -285,8 +285,7 @@ fun MainScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .statusBarsPadding(),
+                        .padding(innerPadding),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Borderless Floating Opal Top Header — Centered Breathing Brand + Minimal Side Controls
@@ -294,7 +293,7 @@ fun MainScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         // Left Action Slot: Live Focus Countdown Pill or Interactive Shield Count Chip
                         Row(
