@@ -28,11 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +50,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,9 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +88,8 @@ import com.example.model.FocusTimerHistoryEntry
 import com.example.model.Routine
 import com.example.model.WeeklyScreenTimeGoal
 import com.example.model.formatSummaryMinutes
+import com.example.ui.theme.AccentAmber
+import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.AccentTealSoft
 import com.example.ui.theme.BrandDisplay
@@ -94,9 +101,11 @@ import com.example.ui.theme.MonoOffWhite
 import com.example.ui.theme.MonoPureBlack
 import com.example.ui.theme.MonoPureWhite
 import com.example.ui.theme.MonoSilver
+import com.example.ui.theme.MonoSurface
 import com.example.ui.theme.MonoVoid
 import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCardElevated
+import com.example.ui.theme.OpalMint
 import com.example.ui.theme.PrecisionMono
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -106,6 +115,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -732,23 +742,155 @@ fun CloudSyncDialog(
                 }
 
                 if (!statusMessage.isNullOrBlank()) {
-                    Surface(
-                        color = OpalGlassCardElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.7.dp, MonoBorderStrong),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = statusMessage.orEmpty(),
-                            color = MonoOffWhite,
-                            fontSize = 12.sp,
-                            fontFamily = EditorialSans,
-                            modifier = Modifier
-                                .padding(12.dp)
-                                .testTag("cloud_sync_status_message")
-                        )
-                    }
+                    SignInDiagnosticBanner(
+                        message = statusMessage.orEmpty(),
+                        messageTestTag = "cloud_sync_status_message"
+                    )
                 }
             }
+    }
+}
+
+private fun formatSha1IntoTwoRows(sha1: String): String {
+    val bytes = sha1.trim().split(":").filter { it.isNotBlank() }
+    return if (bytes.size == 20) {
+        "${bytes.take(10).joinToString(":")}\n${bytes.drop(10).joinToString(":")}"
+    } else {
+        sha1.trim()
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+fun SignInDiagnosticBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    messageTestTag: String? = null
+) {
+    val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
+    var copiedSha1 by remember(message) { mutableStateOf(false) }
+
+    val shaMarker = "App SHA-1:"
+    val shaIndex = message.indexOf(shaMarker)
+    val mainMessage = remember(message) {
+        if (shaIndex >= 0) message.substring(0, shaIndex).trim() else message.trim()
+    }
+    val rawSha1 = remember(message) {
+        if (shaIndex >= 0) {
+            message.substring(shaIndex + shaMarker.length).trim().lineSequence().firstOrNull()?.trim().orEmpty()
+        } else {
+            ""
+        }
+    }
+
+    LaunchedEffect(copiedSha1) {
+        if (copiedSha1) {
+            delay(2000L)
+            copiedSha1 = false
+        }
+    }
+
+    val isSuccessMsg = mainMessage.startsWith("Connected ", ignoreCase = true) ||
+        mainMessage.startsWith("Signed in as ", ignoreCase = true) ||
+        mainMessage.startsWith("Backed up", ignoreCase = true) ||
+        mainMessage.startsWith("Restored", ignoreCase = true)
+    val bannerColor = if (isSuccessMsg) AccentTealSoft else AccentAmberSoft.copy(alpha = 0.72f)
+    val borderColor = if (isSuccessMsg) AccentTeal.copy(alpha = 0.45f) else AccentAmber.copy(alpha = 0.45f)
+    val textTint = if (isSuccessMsg) AccentTeal else MonoOffWhite
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(bannerColor)
+            .border(0.75.dp, borderColor, RoundedCornerShape(13.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = mainMessage,
+            color = textTint,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            fontFamily = EditorialSans,
+            modifier = if (messageTestTag != null) Modifier.testTag(messageTestTag) else Modifier
+        )
+
+        if (rawSha1.isNotBlank()) {
+            val formattedSha1 = remember(rawSha1) { formatSha1IntoTwoRows(rawSha1) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MonoSurface)
+                    .border(0.65.dp, MonoBorderHairline, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "APP SHA-1",
+                        color = MonoMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = PrecisionMono,
+                        letterSpacing = 0.8.sp
+                    )
+
+                    Surface(
+                        color = if (copiedSha1) AccentTealSoft else OpalGlassCardElevated,
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            0.7.dp,
+                            if (copiedSha1) AccentTeal.copy(alpha = 0.6f) else MonoBorderStrong
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .opalSpringClickable(shape = RoundedCornerShape(8.dp)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                clipboard.setText(AnnotatedString(rawSha1))
+                                copiedSha1 = true
+                            }
+                            .testTag("copy_sha1_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (copiedSha1) Icons.Default.Check else Icons.Default.ContentCopy,
+                                contentDescription = if (copiedSha1) "SHA-1 copied" else "Copy App SHA-1",
+                                tint = if (copiedSha1) OpalMint else MonoPureWhite,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (copiedSha1) "Copied" else "Copy SHA-1",
+                                color = if (copiedSha1) OpalMint else MonoPureWhite,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = EditorialSans
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = formattedSha1,
+                    color = MonoPureWhite,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = PrecisionMono,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.testTag("app_sha1_fingerprint_text")
+                )
+            }
+        }
     }
 }

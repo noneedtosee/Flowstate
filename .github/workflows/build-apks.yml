@@ -3,6 +3,12 @@ name: Build Flowstate Phone & Fossil Gen 6 APKs
 on:
   push:
   workflow_dispatch:
+    inputs:
+      export_new_keystore:
+        description: "One-time: export a new debug-keystore-base64.txt artifact to save as DEBUG_KEYSTORE_BASE64 (private repos only)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -162,8 +168,14 @@ jobs:
           fi
 
       - name: Restore debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
+            echo "KEYSTORE_SOURCE=github_secret" >> "$GITHUB_ENV"
+            echo "Restored debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
               echo "KEYSTORE_SOURCE=repo_base64" >> "$GITHUB_ENV"
@@ -171,12 +183,16 @@ jobs:
             else
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
               echo "KEYSTORE_SOURCE=generated_random" >> "$GITHUB_ENV"
-              echo "::warning::debug.keystore.base64 was missing; generated a NEW random debug.keystore. Google Sign-In will reject this APK's SHA-1 unless registered in Firebase Console."
+              echo "::warning::Neither DEBUG_KEYSTORE_BASE64 secret nor debug.keystore.base64 was found; generated a NEW random debug.keystore. Google Sign-In will reject this APK's SHA-1 unless registered in Firebase Console."
             fi
           else
             echo "KEYSTORE_SOURCE=existing" >> "$GITHUB_ENV"
           fi
           SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | awk '/SHA1:/{print $2; exit}')"
+          if [ -z "$SHA1" ]; then
+            echo "::error::Failed to read SHA-1 from debug.keystore. Verify DEBUG_KEYSTORE_BASE64 contains the exact contents of debug.keystore.base64."
+            exit 1
+          fi
           echo "APK_SIGNING_SHA1=$SHA1" >> "$GITHUB_ENV"
           echo "APK signing SHA-1: $SHA1"
 
@@ -232,6 +248,27 @@ jobs:
         with:
           name: flowstate-fossil-gen6-wear-apk
           path: wear/build/outputs/apk/debug/wear-debug.apk
+          if-no-files-found: error
+
+      - name: Export newly generated debug keystore (one-time)
+        if: github.event_name == 'workflow_dispatch' && inputs.export_new_keystore && env.KEYSTORE_SOURCE == 'generated_random'
+        run: |
+          base64 < debug.keystore | tr -d '\n' > debug-keystore-base64.txt
+          {
+            echo "### One-Time Keystore Exported"
+            echo "1. Download the \`debug-keystore-base64-one-time\` artifact below and copy the text inside \`debug-keystore-base64.txt\`."
+            echo "2. Save it as the repository secret **DEBUG_KEYSTORE_BASE64** in **Settings -> Secrets and variables -> Actions**."
+            echo "3. Delete the \`debug-keystore-base64-one-time\` artifact after saving the secret."
+            echo "4. Add the **APK signing SHA-1** above once in **Firebase Console -> Project Settings -> Your apps -> com.aistudio.focusapex.zkmrq -> Add fingerprint**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload one-time keystore export
+        if: github.event_name == 'workflow_dispatch' && inputs.export_new_keystore && env.KEYSTORE_SOURCE == 'generated_random'
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-keystore-base64-one-time
+          path: debug-keystore-base64.txt
+          retention-days: 1
           if-no-files-found: error
 
       - name: Upload Phone APK

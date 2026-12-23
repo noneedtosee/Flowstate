@@ -1264,26 +1264,10 @@ internal fun OnboardingGoalBackupStep(
                 }
 
                 if (!authStatusMessage.isNullOrBlank()) {
-                    val isConnectedMsg = authStatusMessage.startsWith("Connected ", ignoreCase = true)
-                    val bannerColor = if (isConnectedMsg) AccentTealSoft else AccentAmberSoft.copy(alpha = 0.7f)
-                    val borderTint = if (isConnectedMsg) AccentTeal.copy(alpha = 0.45f) else AccentAmber.copy(alpha = 0.45f)
-                    val textTint = if (isConnectedMsg) AccentTeal else MonoOffWhite
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bannerColor)
-                            .border(0.7.dp, borderTint, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = authStatusMessage,
-                            color = textTint,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
-                            fontFamily = EditorialSans
-                        )
-                    }
+                    SignInDiagnosticBanner(
+                        message = authStatusMessage,
+                        messageTestTag = "onboarding_auth_status_message"
+                    )
                 }
             }
         }
