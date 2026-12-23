@@ -316,11 +316,7 @@ fun StatsTab(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (focusProgress.birthdayBonusPoints > 0) {
-                                    "${focusProgress.displayTotalPoints} pts (incl. ${focusProgress.birthdayBonusPoints} bday) • ${focusProgress.capturedAsteroids.size} captured"
-                                } else {
-                                    "${focusProgress.careerPoints} pts • ${focusProgress.capturedAsteroids.size} captured"
-                                },
+                                text = "${focusProgress.displayTotalPoints} total pts • ${focusProgress.capturedAsteroids.size} captured",
                                 color = MonoSilver,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -347,8 +343,107 @@ fun StatsTab(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = PrecisionMono,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
                         )
+                    }
+                }
+
+                // Total Points Summary Strip (Focus + isolated Birthday bonus)
+                OpalGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    elevated = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_total_points_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "TOTAL POINTS",
+                                    color = MonoMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = PrecisionMono,
+                                    letterSpacing = 1.0.sp
+                                )
+                                Text(
+                                    text = "${focusProgress.displayTotalPoints} pts",
+                                    color = MonoPureWhite,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = PrecisionMono,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.testTag("profile_total_points_value")
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    color = AccentTealSoft,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(0.55.dp, AccentTeal.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "Focus ${focusProgress.careerPoints}",
+                                        color = AccentTeal,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = PrecisionMono,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .testTag("profile_focus_points_chip")
+                                    )
+                                }
+                                Surface(
+                                    color = if (focusProgress.birthdayBonusPoints > 0) AccentAmberSoft else MonoSurfaceElevated,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(
+                                        0.55.dp,
+                                        if (focusProgress.birthdayBonusPoints > 0) AccentAmber.copy(alpha = 0.5f) else MonoBorderHairline
+                                    )
+                                ) {
+                                    Text(
+                                        text = "Birthday +${focusProgress.birthdayBonusPoints}",
+                                        color = if (focusProgress.birthdayBonusPoints > 0) AccentAmber else MonoMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = PrecisionMono,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .testTag("profile_birthday_points_chip")
+                                    )
+                                }
+                            }
+                        }
+
+                        if (focusProgress.birthdayBonusPoints > 0) {
+                            Text(
+                                text = "Includes +${focusProgress.birthdayBonusPoints} birthday bonus • Gems unlock from Focus pts only",
+                                color = MonoMuted,
+                                fontSize = 10.sp,
+                                fontFamily = EditorialSans
+                            )
+                        }
                     }
                 }
 
