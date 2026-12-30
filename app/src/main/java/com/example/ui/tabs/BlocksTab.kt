@@ -91,6 +91,8 @@ fun BlocksTab(
     onRefreshPermissions: () -> Unit,
     onSelectBreathPattern: (BreathPattern) -> Unit,
     onToggleBreathReset: () -> Unit,
+    youtubeShortsState: com.example.model.YouTubeShortsState = com.example.model.YouTubeShortsState(),
+    onToggleYouTubeShortsShield: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeSection = BlocksSection.fromDestination(activeDestination)
@@ -178,7 +180,9 @@ fun BlocksTab(
                         appDailyUnlockCounts = appDailyUnlockCounts,
                         onApplyShieldPreset = onApplyShieldPreset,
                         onSetAppDailyLimit = onSetAppDailyLimit,
-                        onRelockAppNow = onRelockAppNow
+                        onRelockAppNow = onRelockAppNow,
+                        youtubeShortsState = youtubeShortsState,
+                        onToggleYouTubeShortsShield = onToggleYouTubeShortsShield
                     )
                 }
 

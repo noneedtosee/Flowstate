@@ -98,7 +98,10 @@ fun InlineBreakMathGate(
     onAnswerChange: (String) -> Unit,
     onSubmitAnswer: () -> Unit,
     onSwapQuestion: () -> Unit,
-    onOpenMathOptOut: () -> Unit,
+    onOpenMathOptOut: () -> Unit = {},
+    titlePrompt: String = "Solve math to use Day Pass",
+    solvedMessage: String = "Ready! Tap Use Pass below to begin your timed break.",
+    showOptOutLink: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -125,7 +128,7 @@ fun InlineBreakMathGate(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isSolved) "Math gate cleared" else "Solve math to use Day Pass",
+                    text = if (isSolved) "Math gate cleared" else titlePrompt,
                     color = if (isSolved) OpalMint else MonoPureWhite,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -171,7 +174,7 @@ fun InlineBreakMathGate(
                     .testTag("break_math_solved_badge")
             ) {
                 Text(
-                    text = "Ready! Tap Use Pass below to begin your timed break.",
+                    text = solvedMessage,
                     color = MonoPureWhite,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -315,18 +318,20 @@ fun InlineBreakMathGate(
                 )
             }
 
-            Text(
-                text = "Not a student? Turn off math solving",
-                color = MonoMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = EditorialSans,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clickable { onOpenMathOptOut() }
-                    .padding(vertical = 4.dp)
-                    .testTag("break_math_opt_out_link")
-            )
+            if (showOptOutLink) {
+                Text(
+                    text = "Not a student? Turn off math solving",
+                    color = MonoMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = EditorialSans,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { onOpenMathOptOut() }
+                        .padding(vertical = 4.dp)
+                        .testTag("break_math_opt_out_link")
+                )
+            }
         }
     }
 }

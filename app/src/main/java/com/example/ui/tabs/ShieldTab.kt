@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
@@ -66,9 +67,11 @@ import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.DEFAULT_DAILY_BREAK_PASSES
 import com.example.model.DEFAULT_DAILY_EMERGENCY_OVERRIDES
+import com.example.model.DEFAULT_DAILY_SCROLL_PASSES
 import com.example.model.FocusProgressState
 import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
+import com.example.model.YouTubeShortsState
 import com.example.ui.components.AppDailyLimitEditorSheet
 import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.DualAllowanceMetersStrip
@@ -124,6 +127,8 @@ fun ShieldTab(
     onApplyShieldPreset: (ShieldPreset) -> Unit = {},
     onSetAppDailyLimit: (String, Int) -> Unit = { _, _ -> },
     onRelockAppNow: (String) -> Unit = {},
+    youtubeShortsState: YouTubeShortsState = YouTubeShortsState(),
+    onToggleYouTubeShortsShield: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -147,9 +152,12 @@ fun ShieldTab(
         label = "shield_triggers_today"
     )
 
-    LaunchedEffect(snoozedApps, appUnlockCooldowns) {
+    LaunchedEffect(snoozedApps, appUnlockCooldowns, youtubeShortsState.unlockExpiryMillis) {
         nowMillis = System.currentTimeMillis()
-        while (snoozedApps.isNotEmpty() || appUnlockCooldowns.isNotEmpty()) {
+        while (snoozedApps.isNotEmpty() ||
+            appUnlockCooldowns.isNotEmpty() ||
+            youtubeShortsState.isUnlockedAt(nowMillis)
+        ) {
             delay(1000L)
             nowMillis = System.currentTimeMillis()
         }
@@ -448,6 +456,161 @@ fun ShieldTab(
                             passesSubtitle = "${ShieldPolicyRules.BASE_BREATHING_SECONDS}s+ timed break",
                             overridesSubtitle = "Urgent • No limit"
                         )
+                    }
+                }
+            }
+        }
+
+        // Dedicated YouTube Shorts Shield Card (separate 6/day Scroll Passes, no override warning banner)
+        val hasScrollPasses = youtubeShortsState.scrollPassesRemaining > 0
+        val shortsRemainingMs = youtubeShortsState.remainingUnlockMillis(nowMillis)
+        val isShortsTemporarilyUnlocked = shortsRemainingMs > 0L
+        OpalStaggeredReveal(index = 3) {
+            OpalGlassSurface(
+                shape = RoundedCornerShape(20.dp),
+                highlighted = youtubeShortsState.isEnabled && !isShortsTemporarilyUnlocked,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("youtube_shorts_shield_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (youtubeShortsState.isEnabled) AccentCoralSoft else MonoSurfaceElevated
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayCircleOutline,
+                                contentDescription = "YouTube Shorts Shield",
+                                tint = if (youtubeShortsState.isEnabled) AccentCoral else MonoMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "YouTube Shorts Shield",
+                                color = MonoPureWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = BrandDisplay,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isShortsTemporarilyUnlocked) {
+                                    "Scroll Pass active • ${ShieldPolicyRules.formatRemainingClock(shortsRemainingMs)}"
+                                } else {
+                                    "Regular videos stay open • 1–20m Scroll Gate"
+                                },
+                                color = if (isShortsTemporarilyUnlocked) AccentAmber else MonoMuted,
+                                fontSize = 11.sp,
+                                fontFamily = EditorialSans,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Switch(
+                            checked = youtubeShortsState.isEnabled,
+                            onCheckedChange = { checked ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleYouTubeShortsShield(checked)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MonoPureBlack,
+                                checkedTrackColor = OpalMint,
+                                uncheckedThumbColor = MonoSilver,
+                                uncheckedTrackColor = MonoSurfaceElevated
+                            ),
+                            modifier = Modifier.testTag("youtube_shorts_shield_toggle")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (hasScrollPasses) AccentTealSoft else AccentCoralSoft,
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(
+                                0.65.dp,
+                                (if (hasScrollPasses) AccentTeal else AccentCoral).copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Text(
+                                text = "${youtubeShortsState.scrollPassesRemaining} / $DEFAULT_DAILY_SCROLL_PASSES SCROLL PASSES",
+                                color = if (hasScrollPasses) AccentTeal else AccentCoral,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    .testTag("youtube_shorts_passes_badge")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (permissionsStatus.isAccessibilityEnabled) {
+                            Text(
+                                text = "Detector active",
+                                color = OpalMint,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = PrecisionMono,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("youtube_shorts_accessibility_active")
+                            )
+                        } else {
+                            Surface(
+                                color = AccentAmberSoft,
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(0.65.dp, AccentAmber.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable {
+                                        try {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        } catch (_: Exception) {
+                                        }
+                                    }
+                                    .testTag("youtube_shorts_enable_accessibility_button")
+                            ) {
+                                Text(
+                                    text = "Enable Accessibility",
+                                    color = AccentAmber,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = PrecisionMono,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

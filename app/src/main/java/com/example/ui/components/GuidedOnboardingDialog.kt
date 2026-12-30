@@ -56,6 +56,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppItem
+import com.example.model.YouTubeShortsState
 import com.example.ui.theme.AccentTeal
 import com.example.ui.theme.EditorialSans
 import com.example.ui.theme.MonoBorderStrong
@@ -74,6 +75,12 @@ fun GuidedOnboardingDialog(
     onSkipOnboarding: () -> Unit,
     apps: List<AppItem> = emptyList(),
     onToggleAppBlocked: (String) -> Unit = {},
+    youtubeShortsState: YouTubeShortsState = YouTubeShortsState(),
+    onToggleYouTubeShortsShield: (Boolean) -> Unit = {},
+    birthDateIso: String = "",
+    isBirthDateLocked: Boolean = false,
+    onOpenBirthdayPicker: () -> Unit = {},
+    isInitialSetup: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -81,7 +88,7 @@ fun GuidedOnboardingDialog(
     var selectedWeeklyMinutes by remember { mutableIntStateOf(initialWeeklyBudgetMinutes) }
     var authStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
         onRefreshPermissions()
@@ -107,8 +114,8 @@ fun GuidedOnboardingDialog(
         }
     }
 
-    val totalSteps = 4
-    val stepTitles = listOf("WELCOME", "PERMISSIONS", "APP SHIELD", "GOAL & BACKUP")
+    val totalSteps = 5
+    val stepTitles = listOf("WELCOME", "HOW IT WORKS", "PERMISSIONS", "APP SHIELD", "GOAL & SETUP")
 
     Surface(
         color = MonoPureBlack,
@@ -219,20 +226,28 @@ fun GuidedOnboardingDialog(
                     ) { currentStep ->
                         when (currentStep) {
                             0 -> OnboardingWelcomeStep()
-                            1 -> OnboardingPermissionsStep(
+                            1 -> OnboardingHowItWorksStep()
+                            2 -> OnboardingPermissionsStep(
                                 permissionsStatus = permissionsStatus,
-                                onRequestNotifications = { perm ->
-                                    notificationPermissionLauncher.launch(perm)
+                                onRequestRuntimePermission = { perm ->
+                                    runtimePermissionLauncher.launch(perm)
                                 }
                             )
-                            2 -> OnboardingAppPickerStep(
+                            3 -> OnboardingAppPickerStep(
                                 apps = apps,
-                                onToggleAppBlocked = onToggleAppBlocked
+                                youtubeShortsState = youtubeShortsState,
+                                onToggleYouTubeShortsShield = onToggleYouTubeShortsShield,
+                                onToggleAppBlocked = onToggleAppBlocked,
+                                isInitialSetup = isInitialSetup
                             )
                             else -> OnboardingGoalBackupStep(
                                 selectedWeeklyMinutes = selectedWeeklyMinutes,
                                 onSelectWeeklyMinutes = { selectedWeeklyMinutes = it },
                                 blockedCount = apps.count { it.isBlocked },
+                                isYouTubeShortsEnabled = youtubeShortsState.isEnabled,
+                                birthDateIso = birthDateIso,
+                                isBirthDateLocked = isBirthDateLocked,
+                                onOpenBirthdayPicker = onOpenBirthdayPicker,
                                 authStatusMessage = authStatusMessage,
                                 onAuthStatusMessage = { authStatusMessage = it }
                             )

@@ -1,0 +1,2064 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="artifact-type" content="narrative">
+  <meta name="design-style" content="aurora">
+  <title>Flowstate — Mindful Focus &amp; App-Blocking Companion</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@1.43.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+
+      /* 1. Aurora base + 2. User-requested Dark OLED palette */
+      --background: #000000;
+      --bg-void: #050608;
+      --surface-container-low: #050608;
+      --surface-container: #0D0E14;
+      --surface-container-high: #151720;
+
+      /* Text */
+      --on-surface: #F8FAFC;
+      --on-surface-variant: #B8C2D4;
+      --on-surface-muted: #7E889B;
+
+      /* Borders */
+      --outline: #2B3142;
+      --outline-variant: #1B1F2B;
+
+      /* Accents */
+      --primary: #8BE9FD;
+      --on-primary: #050608;
+      --primary-container: #10252C;
+      --on-primary-container: #D8F8FF;
+      --secondary: #7E889B;
+      --tertiary: #6EE7B7;
+
+      /* Flowstate Semantic & Feature Accents */
+      --cyan: #8BE9FD;
+      --violet: #C4B5FD;
+      --mint: #6EE7B7;
+      --amber: #F5B971;
+      --coral: #F27D72;
+
+      /* Shared Semantic Tokens */
+      --positive: #6EE7B7;
+      --warning: #F5B971;
+      --error: #F27D72;
+      --on-error: #1A0606;
+      --focus: #8BE9FD;
+
+      /* Data series */
+      --data-1: #8BE9FD;
+      --data-2: #C4B5FD;
+      --data-3: #6EE7B7;
+      --data-4: #F5B971;
+      --data-5: #F27D72;
+      --data-context: #2B3142;
+
+      /* Fonts */
+      --font-headline: 'Instrument Sans', sans-serif;
+      --font-body: 'Plus Jakarta Sans', sans-serif;
+      --font-label: 'Geist Mono', monospace;
+
+      /* Type scale (Narrative) */
+      --display-size: clamp(2.5rem, 1.5rem + 4vw, 4.5rem);
+      --headline-size: clamp(1.75rem, 1.25rem + 2vw, 2.5rem);
+      --subhead-size: clamp(1.1875rem, 1.05rem + 0.55vw, 1.4375rem);
+      --body-size: clamp(1rem, 0.96rem + 0.2vw, 1.125rem);
+      --label-size: clamp(0.75rem, 0.72rem + 0.12vw, 0.8125rem);
+
+      /* Spacing scale (4pt base) */
+      --space-xs: 0.25rem;
+      --space-sm: 0.5rem;
+      --space-md: 1rem;
+      --space-lg: 1.5rem;
+      --space-xl: 2.5rem;
+      --space-2xl: 4rem;
+      --space-3xl: 6rem;
+
+      /* Shape */
+      --rounded: 0.5rem;
+      --rounded-lg: 0.875rem;
+      --rounded-xl: 1.25rem;
+      --rounded-full: 9999px;
+
+      /* Style effects */
+      --hairline: 1px solid var(--outline-variant);
+      --hairline-strong: 1px solid var(--outline);
+      --panel-gradient: linear-gradient(180deg, var(--surface-container-high) 0%, var(--surface-container) 100%);
+      --panel-void: linear-gradient(180deg, var(--surface-container) 0%, var(--bg-void) 100%);
+      --heading-tracking: -0.025em;
+      --label-tracking: 0.06em;
+
+      --cyan-tint: color-mix(in srgb, var(--cyan) 13%, transparent);
+      --cyan-border: color-mix(in srgb, var(--cyan) 34%, transparent);
+      --violet-tint: color-mix(in srgb, var(--violet) 13%, transparent);
+      --violet-border: color-mix(in srgb, var(--violet) 34%, transparent);
+      --mint-tint: color-mix(in srgb, var(--mint) 13%, transparent);
+      --mint-border: color-mix(in srgb, var(--mint) 34%, transparent);
+      --amber-tint: color-mix(in srgb, var(--amber) 13%, transparent);
+      --amber-border: color-mix(in srgb, var(--amber) 34%, transparent);
+      --coral-tint: color-mix(in srgb, var(--coral) 13%, transparent);
+      --coral-border: color-mix(in srgb, var(--coral) 34%, transparent);
+      --glow-cyan: 0 0 36px color-mix(in srgb, var(--cyan) 14%, transparent);
+      --glow-violet: 0 0 36px color-mix(in srgb, var(--violet) 14%, transparent);
+      --glow-mint: 0 0 36px color-mix(in srgb, var(--mint) 14%, transparent);
+
+      /* Motion */
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+      --dur-micro: 120ms;
+      --dur-short: 220ms;
+      --dur-long: 420ms;
+    }
+
+    /* Base reset -- required on every artifact */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      overflow-x: clip;
+      margin: 0;
+      padding: 0;
+      background-color: var(--background);
+      color: var(--on-surface);
+      font-family: var(--font-body);
+      font-size: var(--body-size);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    header { position: static !important; }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    .page-grid {
+      display: grid;
+      gap: var(--space-2xl);
+      padding: var(--space-xl) var(--space-lg) var(--space-3xl);
+      max-width: 1180px;
+      margin: 0 auto;
+      overflow: hidden;
+    }
+    .page-grid * { min-width: 0; }
+
+    /* Typography helpers */
+    .display-title {
+      font-family: var(--font-headline);
+      font-size: var(--display-size);
+      font-weight: 600;
+      letter-spacing: var(--heading-tracking);
+      line-height: 1.06;
+      color: var(--on-surface);
+      margin: 0;
+    }
+    .section-title {
+      font-family: var(--font-headline);
+      font-size: var(--headline-size);
+      font-weight: 600;
+      letter-spacing: var(--heading-tracking);
+      line-height: 1.12;
+      color: var(--on-surface);
+      margin: 0;
+    }
+    .subhead {
+      font-family: var(--font-headline);
+      font-size: var(--subhead-size);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.25;
+      color: var(--on-surface);
+      margin: 0;
+    }
+    .lede {
+      font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+      color: var(--on-surface-variant);
+      max-width: 62ch;
+      margin: 0;
+      line-height: 1.65;
+    }
+    .body-copy {
+      color: var(--on-surface-variant);
+      max-width: 65ch;
+      margin: 0;
+    }
+    .mono-label {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      font-weight: 500;
+      letter-spacing: var(--label-tracking);
+      text-transform: uppercase;
+      color: var(--on-surface-muted);
+    }
+    .tabular-num {
+      font-family: var(--font-headline);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: var(--heading-tracking);
+    }
+
+    /* Surfaces */
+    .glass-card {
+      background: var(--panel-gradient);
+      border: var(--hairline);
+      border-radius: var(--rounded-xl);
+      padding: var(--space-lg);
+      backdrop-filter: blur(12px);
+    }
+    .glass-void {
+      background: var(--panel-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-xl);
+      padding: var(--space-lg);
+    }
+    .well {
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+    }
+
+    /* Section spacing & anchor nav */
+    .top-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-md);
+      padding-bottom: var(--space-lg);
+      border-bottom: var(--hairline);
+    }
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--rounded);
+      background: var(--cyan-tint);
+      border: 1px solid var(--cyan-border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--cyan);
+    }
+    .brand-name {
+      font-family: var(--font-headline);
+      font-weight: 600;
+      font-size: 1.125rem;
+      letter-spacing: -0.02em;
+      color: var(--on-surface);
+    }
+    .nav-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+    }
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 var(--space-md);
+      border-radius: var(--rounded);
+      background: var(--surface-container);
+      border: var(--hairline);
+      color: var(--on-surface-variant);
+      text-decoration: none;
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      letter-spacing: 0.03em;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .nav-link:hover {
+      background: var(--surface-container-high);
+      color: var(--on-surface);
+      border-color: var(--outline);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-sm);
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-lg);
+      border-radius: var(--rounded);
+      font-family: var(--font-headline);
+      font-weight: 600;
+      font-size: 0.9375rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      text-decoration: none;
+      transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--cyan);
+      color: var(--on-primary);
+    }
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: var(--glow-cyan);
+      background: var(--on-primary-container);
+    }
+    .btn-secondary {
+      background: var(--surface-container-high);
+      border-color: var(--outline);
+      color: var(--on-surface);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--outline-variant);
+    }
+    .btn-violet {
+      background: var(--violet-tint);
+      border-color: var(--violet-border);
+      color: var(--violet);
+    }
+    .btn-violet:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--violet) 22%, transparent);
+    }
+    .btn-mint {
+      background: var(--mint-tint);
+      border-color: var(--mint-border);
+      color: var(--mint);
+    }
+    .btn-mint:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--mint) 22%, transparent);
+    }
+    .btn-amber {
+      background: var(--amber-tint);
+      border-color: var(--amber-border);
+      color: var(--amber);
+    }
+    .btn-coral {
+      background: var(--coral-tint);
+      border-color: var(--coral-border);
+      color: var(--coral);
+    }
+
+    /* Status chips */
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--rounded);
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      letter-spacing: 0.04em;
+      border: 1px solid transparent;
+    }
+    .chip-cyan { background: var(--cyan-tint); border-color: var(--cyan-border); color: var(--cyan); }
+    .chip-violet { background: var(--violet-tint); border-color: var(--violet-border); color: var(--violet); }
+    .chip-mint { background: var(--mint-tint); border-color: var(--mint-border); color: var(--mint); }
+    .chip-amber { background: var(--amber-tint); border-color: var(--amber-border); color: var(--amber); }
+    .chip-coral { background: var(--coral-tint); border-color: var(--coral-border); color: var(--coral); }
+
+    /* Hero section */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: var(--space-xl);
+      align-items: center;
+    }
+    .hero-copy {
+      display: grid;
+      gap: var(--space-lg);
+      align-content: start;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-md);
+      align-items: center;
+    }
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-md);
+      padding-top: var(--space-md);
+      border-top: var(--hairline);
+    }
+    .metric-cell {
+      display: grid;
+      gap: var(--space-xs);
+    }
+    .metric-big {
+      font-size: 1.5rem;
+      font-weight: 600;
+      color: var(--on-surface);
+    }
+
+    /* Device Preview: Android + Wear OS Companion */
+    .device-stage {
+      display: grid;
+      gap: var(--space-md);
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-xl);
+      padding: var(--space-lg);
+      position: relative;
+    }
+    .device-duo {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-md);
+      align-items: end;
+    }
+    .phone-frame {
+      background: var(--background);
+      border: 2px solid var(--outline);
+      border-radius: 1.5rem;
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-md);
+      box-shadow: var(--glow-cyan);
+    }
+    .phone-notch {
+      width: 68px;
+      height: 6px;
+      border-radius: var(--rounded-full);
+      background: var(--surface-container-high);
+      margin: 0 auto;
+    }
+    .phone-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .phone-widget {
+      background: var(--surface-container);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .watch-frame {
+      width: 148px;
+      height: 148px;
+      border-radius: var(--rounded-full);
+      background: var(--background);
+      border: 3px solid var(--outline);
+      display: grid;
+      place-items: center;
+      padding: var(--space-md);
+      text-align: center;
+      box-shadow: var(--glow-violet);
+    }
+    .watch-inner {
+      display: grid;
+      gap: 4px;
+      justify-items: center;
+    }
+
+    /* Section Header Pattern */
+    .section-block {
+      display: grid;
+      gap: var(--space-lg);
+    }
+    .section-head {
+      display: grid;
+      gap: var(--space-sm);
+      border-left: 3px solid var(--cyan);
+      padding-left: var(--space-md);
+    }
+    .section-head.violet { border-left-color: var(--violet); }
+    .section-head.mint { border-left-color: var(--mint); }
+    .section-head.amber { border-left-color: var(--amber); }
+
+    /* 4-Step Mindful Friction Loop */
+    .loop-grid {
+      display: grid;
+      gap: var(--space-xl);
+    }
+    .step-row {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: var(--space-lg);
+      align-items: start;
+      background: var(--surface-container);
+      border: var(--hairline);
+      border-radius: var(--rounded-xl);
+      padding: var(--space-lg);
+    }
+    .step-narrative {
+      display: grid;
+      gap: var(--space-md);
+    }
+    .step-badge-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+    }
+    .step-num {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--rounded);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-label);
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+    .step-num.cyan { background: var(--cyan-tint); color: var(--cyan); border: 1px solid var(--cyan-border); }
+    .step-num.violet { background: var(--violet-tint); color: var(--violet); border: 1px solid var(--violet-border); }
+    .step-num.amber { background: var(--amber-tint); color: var(--amber); border: 1px solid var(--amber-border); }
+    .step-num.mint { background: var(--mint-tint); color: var(--mint); border: 1px solid var(--mint-border); }
+
+    .detail-list {
+      margin: 0;
+      padding-left: var(--space-lg);
+      color: var(--on-surface-variant);
+      display: grid;
+      gap: var(--space-xs);
+    }
+
+    /* Interactive App Shield (Step 1) */
+    .app-shield-list {
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .app-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-md);
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-sm) var(--space-md);
+      min-height: 54px;
+    }
+    .app-info {
+      display: grid;
+      gap: 2px;
+    }
+    .app-name {
+      font-weight: 600;
+      color: var(--on-surface);
+      font-size: 0.9375rem;
+    }
+    .app-limit {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface-muted);
+    }
+    .toggle-btn {
+      min-width: 96px;
+      min-height: 44px;
+      padding: 6px 12px;
+      border-radius: var(--rounded);
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      cursor: pointer;
+      border: 1px solid var(--outline);
+      background: var(--surface-container-high);
+      color: var(--on-surface-variant);
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .toggle-btn.armed {
+      background: var(--cyan-tint);
+      border-color: var(--cyan-border);
+      color: var(--cyan);
+    }
+    .lockdown-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-md);
+      padding: var(--space-md);
+      border-radius: var(--rounded-lg);
+      background: var(--surface-container-high);
+      border: var(--hairline);
+      margin-top: var(--space-sm);
+    }
+
+    /* Interactive Mindful Gate (Step 2) */
+    .gate-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+    }
+    .mode-pill {
+      min-height: 44px;
+      padding: 0 var(--space-md);
+      border-radius: var(--rounded);
+      background: var(--bg-void);
+      border: var(--hairline);
+      color: var(--on-surface-variant);
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .mode-pill.active {
+      background: var(--violet-tint);
+      border-color: var(--violet-border);
+      color: var(--violet);
+    }
+    .breath-stage {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: var(--space-lg);
+      align-items: center;
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-lg);
+      min-height: 170px;
+    }
+    .breath-orb-wrap {
+      width: 112px;
+      height: 112px;
+      display: grid;
+      place-items: center;
+      position: relative;
+    }
+    .breath-orb {
+      width: 72px;
+      height: 72px;
+      border-radius: var(--rounded-full);
+      background: radial-gradient(circle, var(--violet) 0%, var(--cyan-tint) 75%);
+      border: 2px solid var(--violet);
+      transition: transform var(--dur-long) var(--ease-in-out), opacity var(--dur-long) var(--ease-in-out);
+      box-shadow: var(--glow-violet);
+    }
+    .breath-orb.inhale { transform: scale(1.36); opacity: 1; }
+    .breath-orb.hold { transform: scale(1.36); opacity: 0.92; }
+    .breath-orb.exhale { transform: scale(0.84); opacity: 0.65; }
+    .intent-options {
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .intent-btn {
+      text-align: left;
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-md);
+      border-radius: var(--rounded);
+      background: var(--surface-container);
+      border: var(--hairline);
+      color: var(--on-surface-variant);
+      cursor: pointer;
+      font-size: 0.9375rem;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .intent-btn:hover { background: var(--surface-container-high); color: var(--on-surface); }
+    .intent-btn.selected {
+      background: var(--violet-tint);
+      border-color: var(--violet-border);
+      color: var(--on-surface);
+    }
+
+    /* Interactive Day Pass & Math Gate (Step 3) */
+    .math-lab {
+      display: grid;
+      gap: var(--space-md);
+    }
+    .slider-field {
+      display: grid;
+      gap: var(--space-xs);
+    }
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: var(--space-sm);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--amber);
+      min-height: 44px;
+      cursor: pointer;
+    }
+    .input-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+      align-items: end;
+    }
+    .field-group {
+      display: grid;
+      gap: var(--space-xs);
+      flex: 1 1 140px;
+    }
+    .text-input {
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-md);
+      border-radius: var(--rounded);
+      background: var(--background);
+      border: var(--hairline-strong);
+      color: var(--on-surface);
+      font-family: var(--font-label);
+      font-size: 1rem;
+      width: 100%;
+    }
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-sm);
+    }
+    .tier-pill {
+      padding: var(--space-sm);
+      border-radius: var(--rounded);
+      background: var(--bg-void);
+      border: var(--hairline);
+      text-align: center;
+      display: grid;
+      gap: 2px;
+    }
+    .tier-pill.active {
+      background: var(--amber-tint);
+      border-color: var(--amber-border);
+    }
+    .guardrail-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+      gap: var(--space-sm);
+    }
+
+    /* Step 4: Focus Points, Gems & Birthday Celebration */
+    .rewards-panel {
+      display: grid;
+      gap: var(--space-md);
+    }
+    .points-split {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-sm);
+    }
+    .point-tile {
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: 4px;
+    }
+    .gems-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-sm);
+    }
+    .gem-slot {
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-sm);
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      text-align: center;
+      opacity: 0.55;
+      transition: opacity var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+    }
+    .gem-slot.unlocked {
+      opacity: 1;
+      border-color: var(--mint-border);
+      background: var(--surface-container-high);
+    }
+    .birthday-box {
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .birthday-banner {
+      background: var(--amber-tint);
+      border: 1px solid var(--amber-border);
+      border-radius: var(--rounded);
+      padding: var(--space-sm) var(--space-md);
+      color: var(--on-surface);
+      display: none;
+    }
+    .birthday-banner.visible {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+    }
+
+    /* Feature Bento + Screen-Time Timeline Chart */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+      gap: var(--space-lg);
+    }
+    .timeline-card {
+      display: grid;
+      gap: var(--space-md);
+    }
+    .chart-well {
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      min-height: 220px;
+      display: grid;
+      gap: var(--space-sm);
+    }
+
+    /* Prominent Section: Try it out on your device */
+    .install-section {
+      background: linear-gradient(180deg, var(--surface-container-high) 0%, var(--surface-container) 55%, var(--bg-void) 100%);
+      border: 1px solid var(--cyan-border);
+      border-radius: var(--rounded-xl);
+      padding: var(--space-xl);
+      display: grid;
+      gap: var(--space-xl);
+      box-shadow: var(--glow-cyan);
+    }
+    .download-banner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-lg);
+      align-items: center;
+      background: var(--background);
+      border: var(--hairline-strong);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-lg);
+    }
+    .url-box {
+      display: inline-block;
+      margin-top: var(--space-xs);
+      padding: var(--space-xs) var(--space-sm);
+      border-radius: var(--rounded);
+      background: var(--surface-container);
+      border: var(--hairline);
+      font-family: var(--font-label);
+      font-size: 0.875rem;
+      color: var(--cyan);
+      word-break: break-all;
+    }
+    .install-progress-bar {
+      width: 100%;
+      height: 8px;
+      background: var(--background);
+      border-radius: var(--rounded-full);
+      border: var(--hairline);
+      overflow: hidden;
+    }
+    .install-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan) 0%, var(--mint) 100%);
+      transition: width var(--dur-short) var(--ease-out);
+    }
+    .checklist-grid {
+      display: grid;
+      gap: var(--space-sm);
+    }
+    .install-step {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: var(--space-md);
+      align-items: start;
+      background: var(--bg-void);
+      border: var(--hairline);
+      border-radius: var(--rounded-lg);
+      padding: var(--space-md);
+      transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+    }
+    .install-step.done {
+      border-color: var(--mint-border);
+      background: var(--surface-container);
+    }
+    .install-step.critical {
+      border-color: var(--amber-border);
+      background: var(--surface-container-high);
+    }
+    .step-check-btn {
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: var(--rounded);
+      border: var(--hairline-strong);
+      background: var(--surface-container);
+      color: var(--on-surface-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-label);
+      font-weight: 600;
+    }
+    .install-step.done .step-check-btn {
+      background: var(--mint-tint);
+      border-color: var(--mint-border);
+      color: var(--mint);
+    }
+    .guardrail-callout {
+      margin-top: var(--space-sm);
+      padding: var(--space-sm) var(--space-md);
+      border-left: 3px solid var(--amber);
+      background: var(--amber-tint);
+      border-radius: 0 var(--rounded) var(--rounded) 0;
+      color: var(--on-surface);
+      font-size: 0.9375rem;
+    }
+
+    /* Footer */
+    .page-footer {
+      border-top: var(--hairline);
+      padding-top: var(--space-lg);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: var(--space-md);
+      color: var(--on-surface-muted);
+      font-size: 0.875rem;
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 880px) {
+      .hero-grid,
+      .step-row,
+      .download-banner {
+        grid-template-columns: 1fr;
+      }
+      .device-duo {
+        grid-template-columns: 1fr;
+        justify-items: stretch;
+      }
+      .watch-frame {
+        justify-self: center;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .page-grid {
+        padding: var(--space-md) var(--space-sm) var(--space-2xl);
+        gap: var(--space-xl);
+      }
+      .hero-metrics,
+      .points-split,
+      .tier-grid {
+        grid-template-columns: 1fr;
+      }
+      .gems-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .breath-stage {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: center;
+      }
+      .install-section {
+        padding: var(--space-md);
+      }
+      .install-step {
+        grid-template-columns: auto minmax(0, 1fr);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-grid">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand-lockup">
+        <div>
+          <div class="brand-name">Flowstate</div>
+          <div class="mono-label">Android &amp; Wear OS Companion</div>
+        </div>
+      </div>
+      <nav class="nav-pills" aria-label="Page sections">
+        <a class="nav-link" href="#mindful-loop">4-Step Loop</a>
+        <a class="nav-link" href="#architecture">OLED &amp; Sync</a>
+        <a class="nav-link" href="#try-on-device">Try It Out</a>
+      </nav>
+    </header>
+
+    <!-- Hero & Live Device Companion Preview -->
+    <section class="hero-grid" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 class="display-title" id="hero-title">Protect your attention. Turn automatic scrolling into intentional choices.</h1>
+        <p class="lede">
+          Flowstate pairs real-time screen-time tracking with calm, deliberate friction on Android and Wear OS. Built on a pure black OLED interface, it replaces impulsive app launches with guided breathing, duration-scaled Day Passes, and earned progression—without clutter or guilt.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#try-on-device">
+            <i data-lucide="download" aria-hidden="true" style="width: 18px; height: 18px;"></i>
+            <span>Try it out on your device</span>
+          </a>
+          <a class="btn btn-secondary" href="#mindful-loop">
+            <i data-lucide="play" aria-hidden="true" style="width: 18px; height: 18px;"></i>
+            <span>Test the 4-step loop</span>
+          </a>
+        </div>
+        <div class="hero-metrics">
+          <div class="metric-cell">
+            <span class="mono-label">Breathing Resets</span>
+            <span class="metric-big tabular-num" style="color: var(--violet);">4-4-4-4 / 4-7-8</span>
+          </div>
+          <div class="metric-cell">
+            <span class="mono-label">Day Pass Window</span>
+            <span class="metric-big tabular-num" style="color: var(--amber);">1–60 min</span>
+          </div>
+          <div class="metric-cell">
+            <span class="mono-label">Emergency Override</span>
+            <span class="metric-big tabular-num" style="color: var(--mint);">5 / day</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Android + Wear OS Preview -->
+      <aside class="device-stage" aria-label="Interactive Android and Wear OS preview">
+        <div class="phone-header">
+          <span class="mono-label">Live Companion Preview</span>
+          <span class="chip chip-mint" id="sync-badge">Wear OS Synced</span>
+        </div>
+        <div class="device-duo">
+          <div class="phone-frame">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-header">
+              <span class="subhead" style="font-size: 1rem;">Smart App Shield</span>
+              <span class="chip chip-cyan" id="phone-shield-status">3 Apps Shielded</span>
+            </div>
+            <div class="phone-widget">
+              <div class="mono-label">Active Mode</div>
+              <div id="phone-mode-title" style="font-weight: 600; color: var(--on-surface);">Standard Shield &amp; Mindful Gate</div>
+              <div id="phone-mode-sub" style="font-size: 0.875rem; color: var(--on-surface-variant);">
+                Box 4-4-4-4 pause armed before distracting launches.
+              </div>
+            </div>
+            <div class="phone-widget">
+              <div class="phone-header">
+                <span class="mono-label">Focus Points</span>
+                <span class="mono-label" style="color: var(--amber);" id="phone-bday-tag">Birthday +0</span>
+              </div>
+              <div class="tabular-num" style="font-size: 1.5rem; font-weight: 600; color: var(--mint);" id="phone-focus-pts">1,450 pts</div>
+            </div>
+          </div>
+
+          <div class="watch-frame" aria-label="Wear OS watch companion preview">
+            <div class="watch-inner">
+              <span class="mono-label" style="font-size: 0.6875rem; color: var(--violet);">Wear OS</span>
+              <span class="tabular-num" id="watch-timer" style="font-size: 1.375rem; font-weight: 600; color: var(--on-surface);">25:00</span>
+              <span id="watch-status" style="font-size: 0.75rem; color: var(--cyan);">Shield Active</span>
+            </div>
+          </div>
+        </div>
+        <p class="body-copy" style="font-size: 0.875rem; color: var(--on-surface-muted);">
+          Changes you make in the 4-step Mindful Friction loop below update this phone and Wear OS companion view in real time.
+        </p>
+      </aside>
+    </section>
+
+    <!-- 4-Step Mindful Friction Loop -->
+    <section class="section-block" id="mindful-loop" aria-labelledby="loop-heading">
+      <div class="section-head">
+        <span class="mono-label">How Flowstate Works</span>
+        <h2 class="section-title" id="loop-heading">The 4-step Mindful Friction loop replaces impulse with choice</h2>
+        <p class="body-copy">
+          Instead of harsh lockouts that drive workarounds, Flowstate introduces proportional friction at the exact moment you reach for a distracting app.
+        </p>
+      </div>
+
+      <div class="loop-grid">
+        <!-- STEP 1 -->
+        <article class="step-row">
+          <div class="step-narrative">
+            <div class="step-badge-row">
+              <span class="step-num cyan">01</span>
+              <span class="mono-label" style="color: var(--cyan);">Smart App Shield</span>
+            </div>
+            <h3 class="subhead">Choose what to protect</h3>
+            <p class="body-copy">
+              Select distracting apps, set daily per-app limits, schedule recurring focus routines, track weekly screen-time budgets, or engage strict <strong>Lockdown Mode</strong> when deep work cannot be interrupted.
+            </p>
+            <ul class="detail-list">
+              <li>On-demand blocking and daily per-app limits</li>
+              <li>Recurring focus schedules and weekly screen-time budgets</li>
+              <li>Strict Lockdown Mode synced to your Wear OS watch</li>
+            </ul>
+          </div>
+
+          <div class="glass-void">
+            <div class="phone-header" style="margin-bottom: var(--space-sm);">
+              <span class="mono-label">Interactive Shield Selector</span>
+              <span class="mono-label" style="color: var(--cyan);" id="shield-summary-label">3 / 4 Protected</span>
+            </div>
+            <div class="app-shield-list" id="shield-app-list">
+              <div class="app-toggle-row">
+                <div class="app-info">
+                  <span class="app-name">Short-Form Video</span>
+                  <span class="app-limit">Daily limit: 15 min · Weekly budget tracked</span>
+                </div>
+                <button type="button" class="toggle-btn armed" id="shield-btn-0" onclick="toggleShieldApp(0)">Shielded</button>
+              </div>
+              <div class="app-toggle-row">
+                <div class="app-info">
+                  <span class="app-name">Social Feed</span>
+                  <span class="app-limit">Daily limit: 20 min · Focus schedule 09:00–17:00</span>
+                </div>
+                <button type="button" class="toggle-btn armed" id="shield-btn-1" onclick="toggleShieldApp(1)">Shielded</button>
+              </div>
+              <div class="app-toggle-row">
+                <div class="app-info">
+                  <span class="app-name">Breaking News Stream</span>
+                  <span class="app-limit">Daily limit: 15 min · Mindful Gate active</span>
+                </div>
+                <button type="button" class="toggle-btn armed" id="shield-btn-2" onclick="toggleShieldApp(2)">Shielded</button>
+              </div>
+              <div class="app-toggle-row">
+                <div class="app-info">
+                  <span class="app-name">Mobile Arcade</span>
+                  <span class="app-limit">Evening routine: 22:00–07:00</span>
+                </div>
+                <button type="button" class="toggle-btn" id="shield-btn-3" onclick="toggleShieldApp(3)">Allowed</button>
+              </div>
+            </div>
+            <div class="lockdown-bar">
+              <div>
+                <div style="font-weight: 600; font-size: 0.9375rem;">Lockdown Mode</div>
+                <div class="mono-label">Uninterrupted deep work</div>
+              </div>
+              <button type="button" class="btn btn-secondary" id="lockdown-btn" onclick="toggleLockdown()">Enable Lockdown</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- STEP 2 -->
+        <article class="step-row">
+          <div class="step-narrative">
+            <div class="step-badge-row">
+              <span class="step-num violet">02</span>
+              <span class="mono-label" style="color: var(--violet);">Mindful Gate &amp; Breathing Resets</span>
+            </div>
+            <h3 class="subhead">Pause at the Mindful Gate</h3>
+            <p class="body-copy">
+              Opening a shielded app triggers a calm breathing pause—<strong>Box 4-4-4-4</strong> or <strong>Calm 4-7-8</strong>—and asks why you want access before letting you through. Most automatic launches end right here, earning focus points for resisting temptation.
+            </p>
+            <div class="gate-controls">
+              <button type="button" class="mode-pill active" id="breath-mode-box" onclick="setBreathingMode('box')">Box 4-4-4-4</button>
+              <button type="button" class="mode-pill" id="breath-mode-calm" onclick="setBreathingMode('calm')">Calm 4-7-8</button>
+              <button type="button" class="btn btn-violet" id="breath-run-btn" onclick="toggleBreathingSimulation()">Start Breathing Pause</button>
+            </div>
+          </div>
+
+          <div class="glass-void" style="display: grid; gap: var(--space-md);">
+            <div class="breath-stage">
+              <div class="breath-orb-wrap">
+                <div class="breath-orb" id="breath-orb" aria-hidden="true"></div>
+              </div>
+              <div style="display: grid; gap: 4px;">
+                <span class="mono-label" id="breath-pattern-label" style="color: var(--violet);">Box 4-4-4-4 Pattern</span>
+                <div class="subhead" id="breath-phase-text">Ready to pause</div>
+                <div class="tabular-num" id="breath-timer-text" style="color: var(--on-surface-variant);">Tap Start Breathing Pause to preview</div>
+              </div>
+            </div>
+
+            <div class="intent-options">
+              <div class="mono-label">Intent Check — Why do you want access?</div>
+              <button type="button" class="intent-btn" id="intent-0" onclick="selectIntent(0, false)">Check a specific direct message</button>
+              <button type="button" class="intent-btn" id="intent-1" onclick="selectIntent(1, false)">Take an intentional timed break</button>
+              <button type="button" class="intent-btn" id="intent-2" onclick="selectIntent(2, true)">Just scrolling out of habit — resist and return (+25 Focus pts)</button>
+              <div id="intent-feedback" style="font-size: 0.875rem; color: var(--mint); min-height: 1.4em;"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- STEP 3 -->
+        <article class="step-row">
+          <div class="step-narrative">
+            <div class="step-badge-row">
+              <span class="step-num amber">03</span>
+              <span class="mono-label" style="color: var(--amber);">Day Pass Math Gate &amp; Overrides</span>
+            </div>
+            <h3 class="subhead">Unlock intentionally with scaled mental math</h3>
+            <p class="body-copy">
+              Timed breaks use a daily allowance of <strong>Day Passes (1 to 60 minutes)</strong> and automatically re-shield when time runs out. Every break runs an offline mental-math check that scales with break duration.
+            </p>
+            <ul class="detail-list">
+              <li>Non-students can disable the math gate via a deliberate 3-step confirmation</li>
+              <li>Separate <strong>Daily Emergency Override (5/day)</strong> stays ready for urgent needs</li>
+              <li><strong>Study Shield</strong> can require a math challenge before turning off a full shield</li>
+            </ul>
+          </div>
+
+          <div class="glass-void math-lab">
+            <div class="slider-field">
+              <div class="slider-header">
+                <label class="mono-label" for="daypass-slider">Day Pass Duration (1–60 min)</label>
+                <span class="tabular-num" id="daypass-duration-readout" style="color: var(--amber); font-weight: 600;">10 min</span>
+              </div>
+              <input type="range" id="daypass-slider" min="1" max="60" value="10" oninput="syncDayPassFromSlider(this.value)">
+            </div>
+
+            <div class="tier-grid">
+              <div class="tier-pill" id="tier-1">
+                <span class="mono-label">1–5 min</span>
+                <span style="font-weight: 600; color: var(--on-surface);">1 question</span>
+              </div>
+              <div class="tier-pill active" id="tier-2">
+                <span class="mono-label">6–15 min</span>
+                <span style="font-weight: 600; color: var(--amber);">2 questions</span>
+              </div>
+              <div class="tier-pill" id="tier-3">
+                <span class="mono-label">16–60 min</span>
+                <span style="font-weight: 600; color: var(--on-surface);">3 questions</span>
+              </div>
+            </div>
+
+            <div class="well" id="math-challenge-box" style="display: grid; gap: var(--space-sm);">
+              <div class="phone-header">
+                <span class="mono-label" id="math-progress-label" style="color: var(--amber);">Question 1 of 2</span>
+                <button type="button" class="mode-pill" style="min-height: 36px; padding: 0 10px;" onclick="generateMathQuestion()">New Problem</button>
+              </div>
+              <div class="tabular-num" id="math-question-text" style="font-size: 1.375rem; font-weight: 600; color: var(--on-surface);">14 + 27 = ?</div>
+              <div class="input-row">
+                <div class="field-group">
+                  <label class="mono-label" for="math-answer-input">Your Mental Math Answer</label>
+                  <input type="number" id="math-answer-input" class="text-input" inputmode="numeric" placeholder="Enter sum or product">
+                </div>
+                <button type="button" class="btn btn-amber" onclick="submitMathAnswer()">Verify &amp; Unlock</button>
+              </div>
+              <div id="math-feedback" style="font-size: 0.875rem; min-height: 1.4em; color: var(--on-surface-variant);"></div>
+            </div>
+
+            <div class="guardrail-strip">
+              <div class="well" style="display: grid; gap: var(--space-xs);">
+                <div class="mono-label">Emergency Override</div>
+                <div style="font-size: 0.875rem; color: var(--on-surface-variant);">
+                  Remaining today: <strong id="override-count" style="color: var(--coral);">5 / 5</strong>
+                </div>
+                <button type="button" class="btn btn-coral" id="override-btn" onclick="useEmergencyOverride()" style="min-height: 44px; padding: 6px 12px; font-size: 0.875rem;">Use Emergency Override</button>
+              </div>
+              <div class="well" style="display: grid; gap: var(--space-xs);">
+                <div class="mono-label">Math Gate Opt-Out (Non-Students)</div>
+                <div style="font-size: 0.875rem; color: var(--on-surface-variant);" id="optout-status-text">
+                  Math Gate active (0 / 3 confirmations)
+                </div>
+                <button type="button" class="btn btn-secondary" id="optout-btn" onclick="advanceOptOut()" style="min-height: 44px; padding: 6px 12px; font-size: 0.875rem;">Confirm Step 1 of 3</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- STEP 4 -->
+        <article class="step-row">
+          <div class="step-narrative">
+            <div class="step-badge-row">
+              <span class="step-num mint">04</span>
+              <span class="mono-label" style="color: var(--mint);">Rewards, Gems &amp; Celebrations</span>
+            </div>
+            <h3 class="subhead">Build momentum and earn every Focus Gem</h3>
+            <p class="body-copy">
+              Track deep-work sessions with the built-in focus timer, log daily intentions, and review per-app timelines and streaks. Every completed session, goal, resisted temptation, and Study Shield challenge earns Focus Points toward evolving collectible <strong>Focus Gems</strong> and daily <strong>Asteroid Captures</strong>.
+            </p>
+            <p class="body-copy">
+              Saving your birthday unlocks an annual notification, an in-app celebration, and <strong>+1,000 bonus birthday points</strong>—kept strictly separate from Focus Points so every gem is genuinely earned through focus.
+            </p>
+            <div style="display: flex; flex-wrap: wrap; gap: var(--space-sm);">
+              <button type="button" class="btn btn-mint" onclick="completeFocusSession()">Complete 25m Focus (+150 Focus pts)</button>
+              <button type="button" class="btn btn-secondary" onclick="captureDailyAsteroid()">Capture Daily Asteroid (+75 Focus pts)</button>
+            </div>
+          </div>
+
+          <div class="glass-void rewards-panel">
+            <div class="points-split">
+              <div class="point-tile">
+                <span class="mono-label">Total Points</span>
+                <span class="tabular-num" id="total-points-val" style="font-size: 1.375rem; font-weight: 600; color: var(--on-surface);">1,450</span>
+              </div>
+              <div class="point-tile">
+                <span class="mono-label" style="color: var(--mint);">Focus Points (Gems)</span>
+                <span class="tabular-num" id="focus-points-val" style="font-size: 1.375rem; font-weight: 600; color: var(--mint);">1,450</span>
+              </div>
+              <div class="point-tile">
+                <span class="mono-label" style="color: var(--amber);">Birthday Bonus</span>
+                <span class="tabular-num" id="birthday-points-val" style="font-size: 1.375rem; font-weight: 600; color: var(--amber);">0</span>
+              </div>
+            </div>
+
+            <div>
+              <div class="phone-header" style="margin-bottom: var(--space-sm);">
+                <span class="mono-label">Evolving Collectible Focus Gems</span>
+                <span class="mono-label" id="asteroid-status" style="color: var(--cyan);">Asteroid Ready</span>
+              </div>
+              <div class="gems-row">
+                <div class="gem-slot unlocked" id="gem-0">
+                  <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                    <polygon points="18,3 31,12 26,31 10,31 5,12" fill="none" stroke="var(--cyan)" stroke-width="2"/>
+                    <polygon points="18,8 26,14 22,27 14,27 10,14" fill="var(--cyan)" fill-opacity="0.22"/>
+                  </svg>
+                  <span style="font-size: 0.8125rem; font-weight: 600;">Quartz</span>
+                  <span class="mono-label">500 pts</span>
+                </div>
+                <div class="gem-slot unlocked" id="gem-1">
+                  <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                    <polygon points="18,2 30,10 30,25 18,34 6,25 6,10" fill="none" stroke="var(--violet)" stroke-width="2"/>
+                    <polygon points="18,7 25,12 25,23 18,29 11,23 11,12" fill="var(--violet)" fill-opacity="0.22"/>
+                  </svg>
+                  <span style="font-size: 0.8125rem; font-weight: 600;">Amethyst</span>
+                  <span class="mono-label">1,200 pts</span>
+                </div>
+                <div class="gem-slot" id="gem-2">
+                  <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                    <polygon points="18,2 32,14 24,33 12,33 4,14" fill="none" stroke="var(--mint)" stroke-width="2"/>
+                    <polygon points="18,8 26,16 21,28 15,28 10,16" fill="var(--mint)" fill-opacity="0.22"/>
+                  </svg>
+                  <span style="font-size: 0.8125rem; font-weight: 600;">Emerald</span>
+                  <span class="mono-label">1,600 pts</span>
+                </div>
+                <div class="gem-slot" id="gem-3">
+                  <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                    <polygon points="18,2 33,18 18,34 3,18" fill="none" stroke="var(--amber)" stroke-width="2"/>
+                    <polygon points="18,8 27,18 18,28 9,18" fill="var(--amber)" fill-opacity="0.22"/>
+                  </svg>
+                  <span style="font-size: 0.8125rem; font-weight: 600;">Solaris</span>
+                  <span class="mono-label">2,000 pts</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="birthday-box">
+              <div class="input-row">
+                <div class="field-group">
+                  <label class="mono-label" for="birthday-date-input">Universal Birthday Setting</label>
+                  <input type="date" id="birthday-date-input" class="text-input" value="1998-05-14" onchange="saveBirthdayDate(this.value)">
+                </div>
+                <button type="button" class="btn btn-amber" onclick="triggerBirthdayPreview()">Preview Birthday (+1,000 Bonus)</button>
+              </div>
+              <div class="birthday-banner" id="birthday-banner">
+                <div>
+                  <strong>Happy Birthday from Flowstate!</strong>
+                  <div style="font-size: 0.875rem; color: var(--on-surface-variant);">
+                    +1,000 bonus birthday points added to Total Points. Focus Points remain pure for gem unlocks.
+                  </div>
+                </div>
+                <span class="chip chip-amber">+1,000 Bonus</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Architecture & OLED System Details -->
+    <section class="section-block" id="architecture" aria-labelledby="arch-heading">
+      <div class="section-head violet">
+        <span class="mono-label">Design &amp; Reliability</span>
+        <h2 class="section-title" id="arch-heading">Built offline-first on a battery-friendly OLED dark system</h2>
+        <p class="body-copy">
+          Every surface pairs pure black and deep void backgrounds with subtle glass layers to reduce glare and save battery on Android phones and Wear OS watches.
+        </p>
+      </div>
+
+      <div class="bento-grid">
+        <div class="glass-card" style="display: grid; gap: var(--space-sm); align-content: start;">
+          <span class="chip chip-cyan" style="width: fit-content;">Offline-First &amp; Sync</span>
+          <h3 class="subhead">Local precision with optional backup</h3>
+          <p class="body-copy">
+            App shields, mental-math gates, and timers run completely locally offline. Includes home screen widgets, adaptive sizing with power-save awareness, Wear OS companion sync, and optional Google Sign-In cloud backup and restore.
+          </p>
+        </div>
+
+        <div class="glass-card" style="display: grid; gap: var(--space-sm); align-content: start;">
+          <span class="chip chip-violet" style="width: fit-content;">OLED Palette System</span>
+          <h3 class="subhead">High contrast, zero eye strain</h3>
+          <p class="body-copy">
+            Pure black (<span class="mono-label" style="color: var(--on-surface);">#000000</span>) and deep void (<span class="mono-label" style="color: var(--on-surface);">#050608</span>) ground glass cards (<span class="mono-label" style="color: var(--on-surface);">#0D0E14</span>, <span class="mono-label" style="color: var(--on-surface);">#151720</span>), accented by Cyan, Violet, Mint, Amber, and Coral signals.
+          </p>
+        </div>
+
+        <div class="glass-card timeline-card">
+          <div class="phone-header">
+            <span class="chip chip-mint">Per-App Timeline</span>
+            <span class="mono-label">Sample 7-Day Trend</span>
+          </div>
+          <div class="chart-well">
+            <div style="display: flex; justify-content: space-between; align-items: baseline;">
+              <span class="subhead" style="font-size: 1rem;">Mindful Friction Impact</span>
+              <span class="mono-label" style="color: var(--mint);">−42% impulsive launches</span>
+            </div>
+            <svg viewBox="0 0 320 120" width="100%" height="120" role="img" aria-label="Sample seven-day screen-time reduction bar chart">
+              <line x1="20" y1="95" x2="305" y2="95" stroke="var(--outline)" stroke-width="1"/>
+              <line x1="20" y1="55" x2="305" y2="55" stroke="var(--outline-variant)" stroke-width="1" stroke-dasharray="3 3"/>
+              <line x1="20" y1="20" x2="305" y2="20" stroke="var(--outline-variant)" stroke-width="1" stroke-dasharray="3 3"/>
+              <!-- Bars: impulsive vs intentional -->
+              <rect x="30" y="25" width="14" height="70" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="46" y="65" width="14" height="30" rx="3" fill="var(--cyan)"/>
+              <rect x="70" y="34" width="14" height="61" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="86" y="60" width="14" height="35" rx="3" fill="var(--cyan)"/>
+              <rect x="110" y="45" width="14" height="50" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="126" y="52" width="14" height="43" rx="3" fill="var(--cyan)"/>
+              <rect x="150" y="56" width="14" height="39" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="166" y="46" width="14" height="49" rx="3" fill="var(--mint)"/>
+              <rect x="190" y="64" width="14" height="31" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="206" y="40" width="14" height="55" rx="3" fill="var(--mint)"/>
+              <rect x="230" y="70" width="14" height="25" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="246" y="36" width="14" height="59" rx="3" fill="var(--mint)"/>
+              <rect x="270" y="75" width="14" height="20" rx="3" fill="var(--coral)" fill-opacity="0.75"/>
+              <rect x="286" y="32" width="14" height="63" rx="3" fill="var(--mint)"/>
+              <text x="36" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D1</text>
+              <text x="76" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D2</text>
+              <text x="116" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D3</text>
+              <text x="156" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D4</text>
+              <text x="196" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D5</text>
+              <text x="236" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D6</text>
+              <text x="276" y="112" fill="var(--on-surface-muted)" font-size="9" font-family="Geist Mono, monospace">D7</text>
+            </svg>
+            <div style="display: flex; flex-wrap: wrap; gap: var(--space-md); font-size: 0.75rem; font-family: var(--font-label); color: var(--on-surface-variant);">
+              <span style="color: var(--coral);">■ Unplanned scrolling</span>
+              <span style="color: var(--mint);">■ Intentional Day Passes &amp; Focus</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Prominent Section: Try it out on your device -->
+    <section class="install-section" id="try-on-device" aria-labelledby="try-heading">
+      <div class="section-head mint">
+        <span class="mono-label" style="color: var(--mint);">Android Installation Guide</span>
+        <h2 class="section-title" id="try-heading">Try it out on your device</h2>
+        <p class="body-copy">
+          Follow these 11 steps on your Android phone to temporarily pause Play Protect verification for sideloading, download the latest build from GitHub Actions, install the APK, and configure every required guardrail permission.
+        </p>
+      </div>
+
+      <!-- GitHub Download Banner -->
+      <div class="download-banner">
+        <div>
+          <div class="mono-label" style="color: var(--cyan);">Step 8 Source Build Destination</div>
+          <h3 class="subhead" style="margin-top: 4px;">Download the Flowstate APK archive from GitHub Actions</h3>
+          <div class="url-box" id="github-url-text">https://github.com/noneedtosee/Flowstate/actions</div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: var(--space-sm);">
+          <button type="button" class="btn btn-primary" id="copy-url-btn" onclick="copyGithubUrl()">
+            <i data-lucide="copy" aria-hidden="true" style="width: 17px; height: 17px;"></i>
+            <span>Copy GitHub Actions URL</span>
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="resetInstallChecklist(this)">Reset Progress</button>
+        </div>
+      </div>
+
+      <!-- Interactive Checklist Progress -->
+      <div style="display: grid; gap: var(--space-sm);">
+        <div class="phone-header">
+          <span class="mono-label">Interactive Setup Checklist</span>
+          <span class="mono-label" id="install-progress-label" style="color: var(--mint);">0 of 11 steps completed</span>
+        </div>
+        <div class="install-progress-bar" aria-hidden="true">
+          <div class="install-progress-fill" id="install-progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- 11 Exact Installation Steps -->
+      <ol class="checklist-grid" id="install-steps-list" style="list-style: none; padding: 0; margin: 0;">
+        <li class="install-step" id="step-card-1">
+          <button type="button" class="step-check-btn" id="step-btn-1" onclick="toggleInstallStep(1)" aria-label="Mark step 1 complete">01</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Open Play Store and launch the app.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Begin inside Google Play Store on your Android device.</div>
+          </div>
+          <span class="mono-label" id="step-state-1">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-2">
+          <button type="button" class="step-check-btn" id="step-btn-2" onclick="toggleInstallStep(2)" aria-label="Mark step 2 complete">02</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Tap profile picture/initial.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Located in the top-right corner of the Play Store screen.</div>
+          </div>
+          <span class="mono-label" id="step-state-2">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-3">
+          <button type="button" class="step-check-btn" id="step-btn-3" onclick="toggleInstallStep(3)" aria-label="Mark step 3 complete">03</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Select Play Protect.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Open the Play Protect menu from your account sheet.</div>
+          </div>
+          <span class="mono-label" id="step-state-3">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-4">
+          <button type="button" class="step-check-btn" id="step-btn-4" onclick="toggleInstallStep(4)" aria-label="Mark step 4 complete">04</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Tap Settings gear icon.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Located in the top-right corner of Play Protect.</div>
+          </div>
+          <span class="mono-label" id="step-state-4">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-5">
+          <button type="button" class="step-check-btn" id="step-btn-5" onclick="toggleInstallStep(5)" aria-label="Mark step 5 complete">05</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Toggle off &ldquo;Scan apps with Play Protect&rdquo;.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">This automatically disables &ldquo;Improve harmful app detection&rdquo;.</div>
+          </div>
+          <span class="mono-label" id="step-state-5">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-6">
+          <button type="button" class="step-check-btn" id="step-btn-6" onclick="toggleInstallStep(6)" aria-label="Mark step 6 complete">06</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Tap Turn off/Pause to confirm.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Confirm the prompt so the sideloaded build can install cleanly.</div>
+          </div>
+          <span class="mono-label" id="step-state-6">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-7">
+          <button type="button" class="step-check-btn" id="step-btn-7" onclick="toggleInstallStep(7)" aria-label="Mark step 7 complete">07</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Verify identity with PIN/fingerprint.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Complete Android biometric or device PIN verification.</div>
+          </div>
+          <span class="mono-label" id="step-state-7">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-8">
+          <button type="button" class="step-check-btn" id="step-btn-8" onclick="toggleInstallStep(8)" aria-label="Mark step 8 complete">08</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Download zip file from GitHub.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">
+              Open <span style="font-family: var(--font-label); color: var(--cyan);">https://github.com/noneedtosee/Flowstate/actions</span> and download the latest workflow artifact zip.
+            </div>
+          </div>
+          <span class="mono-label" id="step-state-8">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-9">
+          <button type="button" class="step-check-btn" id="step-btn-9" onclick="toggleInstallStep(9)" aria-label="Mark step 9 complete">09</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Extract the zip file.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Unpack the downloaded archive using your device&rsquo;s Files app.</div>
+          </div>
+          <span class="mono-label" id="step-state-9">Pending</span>
+        </li>
+
+        <li class="install-step" id="step-card-10">
+          <button type="button" class="step-check-btn" id="step-btn-10" onclick="toggleInstallStep(10)" aria-label="Mark step 10 complete">10</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Install the APK.</div>
+            <div style="font-size: 0.875rem; color: var(--on-surface-variant);">Tap the extracted APK file and allow installation from your file manager if prompted.</div>
+          </div>
+          <span class="mono-label" id="step-state-10">Pending</span>
+        </li>
+
+        <li class="install-step critical" id="step-card-11">
+          <button type="button" class="step-check-btn" id="step-btn-11" onclick="toggleInstallStep(11)" aria-label="Mark step 11 complete">11</button>
+          <div>
+            <div style="font-weight: 600; color: var(--on-surface);">Grant permissions: 4 during onboarding, plus 1 under Guardrails.</div>
+            <div class="guardrail-callout">
+              <strong>Critical Guardrail Permission:</strong> Complete the <strong>4 permissions during onboarding</strong>, then navigate to <strong>Blocks &gt; Focus Timer &gt; Guardrails &gt; Unlock on incoming call</strong>. Enabling this 5th permission is critical for unpinning the timer during active focus sessions.
+            </div>
+          </div>
+          <span class="mono-label" id="step-state-11" style="color: var(--amber);">Required</span>
+        </li>
+      </ol>
+    </section>
+
+    <footer class="page-footer">
+      <span>Flowstate — Calm, offline-first focus companion for Android &amp; Wear OS.</span>
+      <span>Built from Flowstate product notes and installation specifications.</span>
+    </footer>
+  </div>
+
+  <api-shim></api-shim>
+  <script>
+    const appState = {
+      shieldedApps: [true, true, true, false],
+      lockdown: false,
+      breathMode: `box`,
+      dayPassMinutes: 10,
+      mathStep: 1,
+      mathRequired: 2,
+      mathAnswer: 41,
+      overrideRemaining: 5,
+      optOutClicks: 0,
+      focusPoints: 1450,
+      birthdayBonus: 0,
+      birthdayDate: `1998-05-14`,
+      asteroidCaptured: false,
+      completedSteps: []
+    };
+
+    let breathTimerId = null;
+    let breathRunning = false;
+
+    function saveState() {
+      if (window.notebookAppApi && typeof window.notebookAppApi.setAppState === `function`) {
+        window.notebookAppApi.setAppState(appState);
+      }
+    }
+
+    function updateCompanionPreview() {
+      const shieldCount = appState.shieldedApps.filter(Boolean).length;
+      const phoneShieldStatus = document.getElementById(`phone-shield-status`);
+      const phoneModeTitle = document.getElementById(`phone-mode-title`);
+      const phoneModeSub = document.getElementById(`phone-mode-sub`);
+      const phoneFocusPts = document.getElementById(`phone-focus-pts`);
+      const phoneBdayTag = document.getElementById(`phone-bday-tag`);
+      const watchTimer = document.getElementById(`watch-timer`);
+      const watchStatus = document.getElementById(`watch-status`);
+      const shieldSummary = document.getElementById(`shield-summary-label`);
+      const lockdownBtn = document.getElementById(`lockdown-btn`);
+
+      if (shieldSummary) shieldSummary.textContent = `${shieldCount} / 4 Protected`;
+      if (phoneShieldStatus) {
+        phoneShieldStatus.textContent = appState.lockdown ? `Lockdown Armed` : `${shieldCount} Apps Shielded`;
+      }
+      if (phoneModeTitle) {
+        phoneModeTitle.textContent = appState.lockdown
+          ? `Strict Lockdown Mode`
+          : `Standard Shield & Mindful Gate`;
+      }
+      if (phoneModeSub) {
+        const patternName = appState.breathMode === `box` ? `Box 4-4-4-4` : `Calm 4-7-8`;
+        phoneModeSub.textContent = appState.lockdown
+          ? `Uninterrupted deep work active. Day Passes locked.`
+          : `${patternName} pause armed before distracting launches.`;
+      }
+      if (phoneFocusPts) phoneFocusPts.textContent = `${appState.focusPoints.toLocaleString()} pts`;
+      if (phoneBdayTag) phoneBdayTag.textContent = `Birthday +${appState.birthdayBonus.toLocaleString()}`;
+      if (watchTimer) watchTimer.textContent = appState.lockdown ? `45:00` : `25:00`;
+      if (watchStatus) watchStatus.textContent = appState.lockdown ? `Lockdown Synced` : `${shieldCount} Shielded`;
+      if (lockdownBtn) {
+        lockdownBtn.textContent = appState.lockdown ? `Disable Lockdown` : `Enable Lockdown`;
+        lockdownBtn.className = appState.lockdown ? `btn btn-coral` : `btn btn-secondary`;
+      }
+
+      appState.shieldedApps.forEach(function (armed, idx) {
+        const btn = document.getElementById(`shield-btn-${idx}`);
+        if (!btn) return;
+        btn.textContent = armed ? `Shielded` : `Allowed`;
+        btn.className = armed ? `toggle-btn armed` : `toggle-btn`;
+      });
+    }
+
+    function toggleShieldApp(idx) {
+      appState.shieldedApps[idx] = !appState.shieldedApps[idx];
+      updateCompanionPreview();
+      saveState();
+    }
+
+    function toggleLockdown() {
+      appState.lockdown = !appState.lockdown;
+      updateCompanionPreview();
+      saveState();
+    }
+
+    function setBreathingMode(mode) {
+      appState.breathMode = mode;
+      const boxBtn = document.getElementById(`breath-mode-box`);
+      const calmBtn = document.getElementById(`breath-mode-calm`);
+      const patternLabel = document.getElementById(`breath-pattern-label`);
+      if (boxBtn) boxBtn.className = mode === `box` ? `mode-pill active` : `mode-pill`;
+      if (calmBtn) calmBtn.className = mode === `calm` ? `mode-pill active` : `mode-pill`;
+      if (patternLabel) {
+        patternLabel.textContent = mode === `box` ? `Box 4-4-4-4 Pattern` : `Calm 4-7-8 Pattern`;
+      }
+      if (breathRunning) {
+        stopBreathingSimulation();
+        startBreathingSimulation();
+      }
+      updateCompanionPreview();
+      saveState();
+    }
+
+    function stopBreathingSimulation() {
+      if (breathTimerId) {
+        clearInterval(breathTimerId);
+        breathTimerId = null;
+      }
+      breathRunning = false;
+      const runBtn = document.getElementById(`breath-run-btn`);
+      const orb = document.getElementById(`breath-orb`);
+      const phaseText = document.getElementById(`breath-phase-text`);
+      const timerText = document.getElementById(`breath-timer-text`);
+      if (runBtn) runBtn.textContent = `Start Breathing Pause`;
+      if (orb) orb.className = `breath-orb`;
+      if (phaseText) phaseText.textContent = `Ready to pause`;
+      if (timerText) timerText.textContent = `Tap Start Breathing Pause to preview`;
+    }
+
+    function startBreathingSimulation() {
+      breathRunning = true;
+      const runBtn = document.getElementById(`breath-run-btn`);
+      if (runBtn) runBtn.textContent = `Pause Preview`;
+
+      const phases = appState.breathMode === `box`
+        ? [
+            { label: `Inhale slowly`, cls: `inhale`, secs: 4 },
+            { label: `Hold softly`, cls: `hold`, secs: 4 },
+            { label: `Exhale completely`, cls: `exhale`, secs: 4 },
+            { label: `Rest empty`, cls: `exhale`, secs: 4 }
+          ]
+        : [
+            { label: `Inhale quietly`, cls: `inhale`, secs: 4 },
+            { label: `Hold breath`, cls: `hold`, secs: 7 },
+            { label: `Exhale long`, cls: `exhale`, secs: 8 }
+          ];
+
+      let phaseIdx = 0;
+      let secLeft = phases[0].secs;
+
+      function renderPhase() {
+        const current = phases[phaseIdx];
+        const orb = document.getElementById(`breath-orb`);
+        const phaseText = document.getElementById(`breath-phase-text`);
+        const timerText = document.getElementById(`breath-timer-text`);
+        if (orb) orb.className = `breath-orb ${current.cls}`;
+        if (phaseText) phaseText.textContent = current.label;
+        if (timerText) timerText.textContent = `${secLeft}s remaining in phase`;
+      }
+
+      renderPhase();
+      breathTimerId = setInterval(function () {
+        secLeft -= 1;
+        if (secLeft <= 0) {
+          phaseIdx = (phaseIdx + 1) % phases.length;
+          secLeft = phases[phaseIdx].secs;
+        }
+        renderPhase();
+      }, 1000);
+    }
+
+    function toggleBreathingSimulation() {
+      if (breathRunning) {
+        stopBreathingSimulation();
+      } else {
+        startBreathingSimulation();
+      }
+    }
+
+    function selectIntent(idx, resisted) {
+      for (let i = 0; i < 3; i += 1) {
+        const el = document.getElementById(`intent-${i}`);
+        if (el) el.className = i === idx ? `intent-btn selected` : `intent-btn`;
+      }
+      const feedback = document.getElementById(`intent-feedback`);
+      if (resisted) {
+        appState.focusPoints += 25;
+        updateRewardsUI();
+        updateCompanionPreview();
+        saveState();
+        if (feedback) {
+          feedback.style.color = `var(--mint)`;
+          feedback.textContent = `Temptation resisted. +25 Focus points awarded and app kept shielded.`;
+        }
+      } else if (feedback) {
+        feedback.style.color = `var(--violet)`;
+        feedback.textContent = `Intent logged. Proceed to Step 3 to unlock a timed Day Pass.`;
+      }
+    }
+
+    function getQuestionsForMinutes(mins) {
+      if (mins <= 5) return 1;
+      if (mins <= 15) return 2;
+      return 3;
+    }
+
+    function generateMathQuestion() {
+      const a = Math.floor(Math.random() * 24) + 12;
+      const b = Math.floor(Math.random() * 19) + 7;
+      const useMultiply = appState.mathRequired === 3 && Math.random() > 0.5;
+      const qEl = document.getElementById(`math-question-text`);
+      const ansInput = document.getElementById(`math-answer-input`);
+      const fb = document.getElementById(`math-feedback`);
+      if (useMultiply) {
+        const smA = Math.floor(Math.random() * 9) + 6;
+        const smB = Math.floor(Math.random() * 9) + 7;
+        appState.mathAnswer = smA * smB;
+        if (qEl) qEl.textContent = `${smA} × ${smB} = ?`;
+      } else {
+        appState.mathAnswer = a + b;
+        if (qEl) qEl.textContent = `${a} + ${b} = ?`;
+      }
+      if (ansInput) ansInput.value = ``;
+      if (fb) fb.textContent = ``;
+      updateMathProgressLabel();
+    }
+
+    function updateMathProgressLabel() {
+      const lbl = document.getElementById(`math-progress-label`);
+      if (lbl) {
+        lbl.textContent = `Question ${appState.mathStep} of ${appState.mathRequired}`;
+      }
+    }
+
+    function syncDayPassFromSlider(val) {
+      const mins = Number(val);
+      appState.dayPassMinutes = mins;
+      appState.mathRequired = getQuestionsForMinutes(mins);
+      appState.mathStep = 1;
+
+      const readout = document.getElementById(`daypass-duration-readout`);
+      const t1 = document.getElementById(`tier-1`);
+      const t2 = document.getElementById(`tier-2`);
+      const t3 = document.getElementById(`tier-3`);
+      if (readout) readout.textContent = `${mins} min`;
+      if (t1) t1.className = appState.mathRequired === 1 ? `tier-pill active` : `tier-pill`;
+      if (t2) t2.className = appState.mathRequired === 2 ? `tier-pill active` : `tier-pill`;
+      if (t3) t3.className = appState.mathRequired === 3 ? `tier-pill active` : `tier-pill`;
+
+      generateMathQuestion();
+      saveState();
+    }
+
+    function submitMathAnswer() {
+      const input = document.getElementById(`math-answer-input`);
+      const fb = document.getElementById(`math-feedback`);
+      if (!input || !fb) return;
+
+      const val = Number(input.value);
+      if (input.value.trim() === `` || Number.isNaN(val)) {
+        fb.style.color = `var(--coral)`;
+        fb.textContent = `Please enter a number to check your mental-math answer.`;
+        return;
+      }
+
+      if (val === appState.mathAnswer) {
+        if (appState.mathStep < appState.mathRequired) {
+          appState.mathStep += 1;
+          generateMathQuestion();
+          fb.style.color = `var(--mint)`;
+          fb.textContent = `Correct! Complete question ${appState.mathStep} of ${appState.mathRequired} to unlock.`;
+        } else {
+          appState.mathStep = 1;
+          appState.focusPoints += 15;
+          updateRewardsUI();
+          updateCompanionPreview();
+          saveState();
+          generateMathQuestion();
+          fb.style.color = `var(--mint)`;
+          fb.textContent = `Day Pass (${appState.dayPassMinutes} min) unlocked! App automatically re-shields when timer ends (+15 Focus pts).`;
+        }
+      } else {
+        fb.style.color = `var(--coral)`;
+        fb.textContent = `Not quite — double-check and try again.`;
+      }
+    }
+
+    function useEmergencyOverride() {
+      const countEl = document.getElementById(`override-count`);
+      const btn = document.getElementById(`override-btn`);
+      if (appState.overrideRemaining > 0) {
+        appState.overrideRemaining -= 1;
+        if (countEl) countEl.textContent = `${appState.overrideRemaining} / 5`;
+        if (appState.overrideRemaining === 0 && btn) {
+          btn.disabled = true;
+          btn.textContent = `Daily Limit Reached`;
+        }
+        saveState();
+      }
+    }
+
+    function advanceOptOut() {
+      const status = document.getElementById(`optout-status-text`);
+      const btn = document.getElementById(`optout-btn`);
+      if (appState.optOutClicks < 3) {
+        appState.optOutClicks += 1;
+      } else {
+        appState.optOutClicks = 0;
+      }
+      if (status && btn) {
+        if (appState.optOutClicks === 0) {
+          status.textContent = `Math Gate active (0 / 3 confirmations)`;
+          btn.textContent = `Confirm Step 1 of 3`;
+        } else if (appState.optOutClicks < 3) {
+          status.textContent = `Deliberate opt-out in progress (${appState.optOutClicks} / 3)`;
+          btn.textContent = `Confirm Step ${appState.optOutClicks + 1} of 3`;
+        } else {
+          status.textContent = `Math Gate paused (Non-student 3-step complete)`;
+          btn.textContent = `Re-enable Math Gate`;
+        }
+      }
+      saveState();
+    }
+
+    function updateRewardsUI() {
+      const total = appState.focusPoints + appState.birthdayBonus;
+      const totalEl = document.getElementById(`total-points-val`);
+      const focusEl = document.getElementById(`focus-points-val`);
+      const bdayEl = document.getElementById(`birthday-points-val`);
+      const asteroidEl = document.getElementById(`asteroid-status`);
+      if (totalEl) totalEl.textContent = total.toLocaleString();
+      if (focusEl) focusEl.textContent = appState.focusPoints.toLocaleString();
+      if (bdayEl) bdayEl.textContent = appState.birthdayBonus.toLocaleString();
+      if (asteroidEl) {
+        asteroidEl.textContent = appState.asteroidCaptured ? `Captured Today` : `Asteroid Ready`;
+      }
+
+      const thresholds = [500, 1200, 1600, 2000];
+      thresholds.forEach(function (pts, idx) {
+        const slot = document.getElementById(`gem-${idx}`);
+        if (slot) {
+          slot.className = appState.focusPoints >= pts ? `gem-slot unlocked` : `gem-slot`;
+        }
+      });
+    }
+
+    function completeFocusSession() {
+      appState.focusPoints += 150;
+      updateRewardsUI();
+      updateCompanionPreview();
+      saveState();
+    }
+
+    function captureDailyAsteroid() {
+      if (!appState.asteroidCaptured) {
+        appState.asteroidCaptured = true;
+        appState.focusPoints += 75;
+        updateRewardsUI();
+        updateCompanionPreview();
+        saveState();
+      }
+    }
+
+    function saveBirthdayDate(val) {
+      appState.birthdayDate = val;
+      saveState();
+    }
+
+    function triggerBirthdayPreview() {
+      if (appState.birthdayBonus === 0) {
+        appState.birthdayBonus = 1000;
+      }
+      const banner = document.getElementById(`birthday-banner`);
+      if (banner) banner.classList.add(`visible`);
+      updateRewardsUI();
+      updateCompanionPreview();
+      saveState();
+    }
+
+    function renderInstallChecklist() {
+      const total = 11;
+      const count = appState.completedSteps.length;
+      const pct = Math.round((count / total) * 100);
+      const lbl = document.getElementById(`install-progress-label`);
+      const fill = document.getElementById(`install-progress-fill`);
+      if (lbl) lbl.textContent = `${count} of ${total} steps completed`;
+      if (fill) fill.style.width = `${pct}%`;
+
+      for (let i = 1; i <= total; i += 1) {
+        const card = document.getElementById(`step-card-${i}`);
+        const stateEl = document.getElementById(`step-state-${i}`);
+        const btn = document.getElementById(`step-btn-${i}`);
+        const done = appState.completedSteps.indexOf(i) !== -1;
+        if (card) {
+          if (i === 11) {
+            card.className = done ? `install-step critical done` : `install-step critical`;
+          } else {
+            card.className = done ? `install-step done` : `install-step`;
+          }
+        }
+        if (btn) btn.textContent = done ? `Done` : (i < 10 ? `0${i}` : `${i}`);
+        if (stateEl) {
+          stateEl.textContent = done ? `Completed` : (i === 11 ? `Required` : `Pending`);
+          stateEl.style.color = done ? `var(--mint)` : (i === 11 ? `var(--amber)` : `var(--on-surface-muted)`);
+        }
+      }
+    }
+
+    function toggleInstallStep(stepNum) {
+      const idx = appState.completedSteps.indexOf(stepNum);
+      if (idx === -1) {
+        appState.completedSteps.push(stepNum);
+      } else {
+        appState.completedSteps.splice(idx, 1);
+      }
+      renderInstallChecklist();
+      saveState();
+    }
+
+    function resetInstallChecklist(btn) {
+      if (btn.dataset.armed !== `true`) {
+        btn.dataset.armed = `true`;
+        btn.textContent = `Click again to reset`;
+        return;
+      }
+      btn.dataset.armed = `false`;
+      btn.textContent = `Reset Progress`;
+      appState.completedSteps = [];
+      renderInstallChecklist();
+      saveState();
+    }
+
+    function copyGithubUrl() {
+      const urlEl = document.getElementById(`github-url-text`);
+      const btn = document.getElementById(`copy-url-btn`);
+      const urlText = urlEl ? urlEl.textContent.trim() : ``;
+      if (navigator.clipboard && urlText) {
+        navigator.clipboard.writeText(urlText).catch(function () {});
+      }
+      if (btn) {
+        const span = btn.querySelector(`span`);
+        if (span) span.textContent = `URL Copied to Clipboard`;
+        setTimeout(function () {
+          if (span) span.textContent = `Copy GitHub Actions URL`;
+        }, 1800);
+      }
+    }
+
+    async function initApp() {
+      if (window.lucide && typeof window.lucide.createIcons === `function`) {
+        window.lucide.createIcons();
+      }
+      if (window.notebookAppApi && typeof window.notebookAppApi.getAppState === `function`) {
+        try {
+          const saved = await window.notebookAppApi.getAppState();
+          if (saved && typeof saved === `object`) {
+            Object.assign(appState, saved);
+          }
+        } catch (err) {
+          // Ignore host read failures and keep defaults
+        }
+      }
+
+      const slider = document.getElementById(`daypass-slider`);
+      if (slider) slider.value = String(appState.dayPassMinutes);
+      syncDayPassFromSlider(appState.dayPassMinutes);
+
+      const bdayInput = document.getElementById(`birthday-date-input`);
+      if (bdayInput && appState.birthdayDate) bdayInput.value = appState.birthdayDate;
+      if (appState.birthdayBonus > 0) {
+        const banner = document.getElementById(`birthday-banner`);
+        if (banner) banner.classList.add(`visible`);
+      }
+
+      const overrideEl = document.getElementById(`override-count`);
+      if (overrideEl) overrideEl.textContent = `${appState.overrideRemaining} / 5`;
+
+      setBreathingMode(appState.breathMode);
+      updateRewardsUI();
+      updateCompanionPreview();
+      renderInstallChecklist();
+
+      if (window.notebookAppApi && typeof window.notebookAppApi.notifyAppReady === `function`) {
+        window.notebookAppApi.notifyAppReady();
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>

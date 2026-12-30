@@ -12,6 +12,7 @@ import com.example.compat.SystemPermissionsStatus
 import com.example.data.MathQuestionBankRepository
 import com.example.data.OpalRepository
 import com.example.engine.BlockDecision
+import com.example.model.AppCategory
 import com.example.model.AppItem
 import com.example.model.AppScreenTimeDailyEntry
 import com.example.model.AppUnlockReasonLog
@@ -38,6 +39,7 @@ import com.example.model.ShieldPolicyRules
 import com.example.model.ShieldPreset
 import com.example.model.ShieldStudyChallengeState
 import com.example.model.WeeklyScreenTimeGoal
+import com.example.model.YOUTUBE_PACKAGE_NAME
 import com.example.service.OpalBlockerService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -85,6 +87,7 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     val birthDateIso: StateFlow<String> = repository.birthDateIso
     val isBirthDateLocked: StateFlow<Boolean> = repository.isBirthDateLocked
     val pendingBirthdayCelebrationYear: StateFlow<Int> = repository.pendingBirthdayCelebrationYear
+    val youtubeShortsState: StateFlow<com.example.model.YouTubeShortsState> = repository.youtubeShortsState
 
     private val mathBankRepository by lazy { MathQuestionBankRepository.getInstance(application) }
     private val mathSolutionVerifier by lazy { MathSolutionVerifier(application) }
@@ -260,10 +263,16 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val latest = _shieldStudyChallenge.value ?: return@launch
                 if (result.isVerified) {
-                    repository.disableShieldViaMathStudy(
-                        packageName = latest.targetApp.packageName,
-                        questionId = latest.currentQuestion.id
-                    )
+                    if (latest.isYouTubeShortsTarget) {
+                        repository.disableYouTubeShortsShieldViaMathStudy(
+                            questionId = latest.currentQuestion.id
+                        )
+                    } else {
+                        repository.disableShieldViaMathStudy(
+                            packageName = latest.targetApp.packageName,
+                            questionId = latest.currentQuestion.id
+                        )
+                    }
                     _shieldStudyChallenge.value = latest.copy(
                         verificationState = MathVerificationUiState.Verified(
                             stepsSummary = result.stepsSummary,
@@ -304,6 +313,7 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmEmergencyShieldOverride(reason: String): Boolean {
         val current = _shieldStudyChallenge.value ?: return false
+        if (current.isYouTubeShortsTarget) return false
         val succeeded = repository.disableShieldViaEmergencyOverride(
             packageName = current.targetApp.packageName,
             reason = reason
@@ -329,6 +339,7 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useDailyBreakPassInsteadOfShieldOff(minutes: Int = 5): Boolean {
         val current = _shieldStudyChallenge.value ?: return false
+        if (current.isYouTubeShortsTarget) return false
         val granted = repository.grantTemporaryUnlockDuration(
             packageName = current.targetApp.packageName,
             durationMillis = minutes.coerceIn(1, 60) * 60_000L,
@@ -353,7 +364,10 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
         mathVerifyJob?.cancel()
         mathVerifyJob = null
         _shieldStudyChallenge.value = null
-        if (current != null && current.verificationState !is MathVerificationUiState.Verified) {
+        if (current != null &&
+            !current.isYouTubeShortsTarget &&
+            current.verificationState !is MathVerificationUiState.Verified
+        ) {
             repository.enforceAppShieldLocked(current.targetApp.packageName)
         }
     }
@@ -572,6 +586,42 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
             phase = BreathPhase.READY,
             phaseRemainingSeconds = 0,
             phaseProgress = 0f
+        )
+    }
+
+    fun setYouTubeShortsShieldEnabled(enabled: Boolean) {
+        repository.setYouTubeShortsShieldEnabled(enabled)
+    }
+
+    fun requestToggleYouTubeShortsShield(enabled: Boolean) {
+        if (enabled) {
+            // Turning Shorts Shield ON is always instant
+            repository.setYouTubeShortsShieldEnabled(true)
+            return
+        }
+        if (!repository.youtubeShortsState.value.isEnabled) return
+        repository.ensureDailyRollover()
+        val question = mathBankRepository.drawNextRandomQuestion(
+            excludeId = _shieldStudyChallenge.value?.currentQuestion?.id
+        )
+        val shortsTarget = AppItem(
+            packageName = YOUTUBE_PACKAGE_NAME,
+            appName = "YouTube Shorts Shield",
+            category = AppCategory.ENTERTAINMENT,
+            isBlocked = true,
+            isDistracting = true
+        )
+        _shieldStudyChallenge.value = ShieldStudyChallengeState(
+            targetApp = shortsTarget,
+            currentQuestion = question,
+            attachedPhotoUris = emptyList(),
+            verificationState = MathVerificationUiState.Idle,
+            solvedTotalCount = mathBankRepository.getSolvedCount(),
+            totalBankQuestions = mathBankRepository.getAllQuestions().size,
+            emergencyOverridesRemainingToday = 0,
+            maxDailyEmergencyOverrides = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
+            dailyBreakPassesRemaining = 0,
+            isYouTubeShortsTarget = true
         )
     }
 }

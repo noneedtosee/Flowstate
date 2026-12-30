@@ -324,7 +324,11 @@ private fun StudyShieldChallengeContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Unlock ${challenge.targetApp.appName}",
+                                text = if (challenge.isYouTubeShortsTarget) {
+                                    "Turn Off Shorts Shield"
+                                } else {
+                                    "Unlock ${challenge.targetApp.appName}"
+                                },
                                 color = MonoPureWhite,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
@@ -425,6 +429,26 @@ private fun StudyShieldChallengeContent(
                     }
                 }
 
+                if (challenge.isYouTubeShortsTarget && !isVerified) {
+                    Surface(
+                        color = OpalGlassCardElevated,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.65.dp, OpalSpecularBorderBrush),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("study_shorts_no_override_note")
+                    ) {
+                        Text(
+                            text = "No Emergency Override here. Tap Keep Shielded to cancel, or use a Scroll Pass inside YouTube Shorts instead.",
+                            color = MonoSilver,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = EditorialSans,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+
                 // Assigned Question Card
                 OpalGlassSurface(
                     shape = RoundedCornerShape(22.dp),
@@ -498,7 +522,7 @@ private fun StudyShieldChallengeContent(
                             modifier = Modifier.testTag("study_question_text")
                         )
 
-                        if (challenge.dailyBreakPassesRemaining > 0 && !isVerified) {
+                        if (!challenge.isYouTubeShortsTarget && challenge.dailyBreakPassesRemaining > 0 && !isVerified) {
                             HorizontalDivider(thickness = 0.6.dp, color = MonoBorderHairline)
                             OpalSecondaryPillButton(
                                 onClick = {
@@ -810,7 +834,11 @@ private fun StudyShieldChallengeContent(
                                             )
                                         }
                                         Text(
-                                            text = "${challenge.targetApp.appName} shield is now OFF with no daily time limit. ${state.feedbackMessage}",
+                                            text = if (challenge.isYouTubeShortsTarget) {
+                                                "YouTube Shorts Shield is now OFF until you turn it back on. ${state.feedbackMessage}"
+                                            } else {
+                                                "${challenge.targetApp.appName} shield is now OFF with no daily time limit. ${state.feedbackMessage}"
+                                            },
                                             color = MonoSilver,
                                             fontSize = 11.sp,
                                             fontFamily = EditorialSans,
@@ -841,7 +869,11 @@ private fun StudyShieldChallengeContent(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Done • Open ${challenge.targetApp.appName}",
+                                    text = if (challenge.isYouTubeShortsTarget) {
+                                        "Done • Shorts Shield Off"
+                                    } else {
+                                        "Done • Open ${challenge.targetApp.appName}"
+                                    },
                                     color = MonoPureBlack,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
@@ -878,8 +910,8 @@ private fun StudyShieldChallengeContent(
                     }
                 }
 
-                // Collapsible Manual Emergency Override Drawer
-                if (!isVerified) {
+                // Collapsible Manual Emergency Override Drawer (hidden for YouTube Shorts Shield)
+                if (!isVerified && !challenge.isYouTubeShortsTarget) {
                     EmergencyOverrideTogglePill(
                         remainingToday = challenge.emergencyOverridesRemainingToday,
                         maxDaily = challenge.maxDailyEmergencyOverrides,

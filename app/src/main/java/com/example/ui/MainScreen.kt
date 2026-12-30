@@ -157,6 +157,7 @@ fun MainScreen(
     val birthDateIso by viewModel.birthDateIso.collectAsState()
     val isBirthDateLocked by viewModel.isBirthDateLocked.collectAsState()
     val pendingBirthdayCelebrationYear by viewModel.pendingBirthdayCelebrationYear.collectAsState()
+    val youtubeShortsState by viewModel.youtubeShortsState.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showCloudSyncDialog by remember { mutableStateOf(false) }
     var showWatchSyncDialog by remember { mutableStateOf(false) }
@@ -220,6 +221,18 @@ fun MainScreen(
                     viewModel.toggleAppBlocked(pkg)
                 }
             },
+            youtubeShortsState = youtubeShortsState,
+            onToggleYouTubeShortsShield = { enabled ->
+                if (onboardingState.hasCompletedOnboarding) {
+                    viewModel.requestToggleYouTubeShortsShield(enabled)
+                } else {
+                    viewModel.setYouTubeShortsShieldEnabled(enabled)
+                }
+            },
+            birthDateIso = birthDateIso,
+            isBirthDateLocked = isBirthDateLocked,
+            onOpenBirthdayPicker = { showBirthdayPickerDialog = true },
+            isInitialSetup = !onboardingState.hasCompletedOnboarding,
             modifier = modifier
         )
     } else {
@@ -542,7 +555,9 @@ fun MainScreen(
                                         },
                                         onRefreshPermissions = { viewModel.refreshPermissions() },
                                         onSelectBreathPattern = { viewModel.selectBreathPattern(it) },
-                                        onToggleBreathReset = { viewModel.toggleBreathReset() }
+                                        onToggleBreathReset = { viewModel.toggleBreathReset() },
+                                        youtubeShortsState = youtubeShortsState,
+                                        onToggleYouTubeShortsShield = { viewModel.requestToggleYouTubeShortsShield(it) }
                                     )
                                 }
 

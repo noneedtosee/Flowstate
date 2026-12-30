@@ -42,7 +42,8 @@ data class ShieldStudyChallengeState(
     val totalBankQuestions: Int = 200,
     val emergencyOverridesRemainingToday: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
     val maxDailyEmergencyOverrides: Int = DEFAULT_DAILY_EMERGENCY_OVERRIDES,
-    val dailyBreakPassesRemaining: Int = DEFAULT_DAILY_BREAK_PASSES
+    val dailyBreakPassesRemaining: Int = DEFAULT_DAILY_BREAK_PASSES,
+    val isYouTubeShortsTarget: Boolean = false
 )
 
 const val DEFAULT_DAILY_EMERGENCY_OVERRIDES = 5

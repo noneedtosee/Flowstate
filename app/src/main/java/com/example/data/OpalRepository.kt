@@ -60,6 +60,13 @@ import com.example.model.currentLocalDateKey
 import com.example.model.defaultMilestones
 import com.example.model.formatSummaryMinutes
 import com.example.model.BIRTHDAY_BONUS_POINTS
+import com.example.model.DEFAULT_DAILY_SCROLL_PASSES
+import com.example.model.SCROLL_PASS_MAX_MINUTES
+import com.example.model.SCROLL_PASS_MIN_MINUTES
+import com.example.model.ShortsResumeAction
+import com.example.model.YOUTUBE_PACKAGE_NAME
+import com.example.model.YouTubeShortsState
+import com.example.model.evaluateShortsResumeAction
 import com.example.model.isBirthdayToday
 import com.example.model.parseBirthDateIso
 import com.example.service.BirthdayNotificationHelper
@@ -180,6 +187,15 @@ class OpalRepository private constructor(private val context: Context) {
     private val _pendingBirthdayCelebrationYear = MutableStateFlow(0)
     val pendingBirthdayCelebrationYear: StateFlow<Int> = _pendingBirthdayCelebrationYear.asStateFlow()
 
+    private val _youtubeShortsState = MutableStateFlow(YouTubeShortsState())
+    val youtubeShortsState: StateFlow<YouTubeShortsState> = _youtubeShortsState.asStateFlow()
+
+    private val _launchShortsGateEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val launchShortsGateEvent: SharedFlow<Unit> = _launchShortsGateEvent.asSharedFlow()
+
+    private val _exitShortsBackEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val exitShortsBackEvent: SharedFlow<Unit> = _exitShortsBackEvent.asSharedFlow()
+
     private val _activeBlockDecision = MutableStateFlow<BlockDecision?>(null)
     val activeBlockDecision: StateFlow<BlockDecision?> = _activeBlockDecision.asStateFlow()
 
@@ -282,12 +298,19 @@ class OpalRepository private constructor(private val context: Context) {
     private var cachedRolloverDateKey: String = ""
     private var cachedRolloverDayStartMs: Long = 0L
     private var cachedRolloverDayEndMs: Long = 0L
+    @Volatile
+    private var youtubeDayPassUnlockedAtMs: Long = 0L
+    @Volatile
+    private var youtubeResumeAutoBackCount: Int = 0
+    @Volatile
+    private var isCurrentlyOnYouTubeShorts: Boolean = false
 
     init {
         OreoCompat.createNotificationChannels(context)
         loadAppShieldOverridesFromPrefs()
         loadRoutinesFromPrefs()
         loadFocusProgressFromPrefs()
+        loadYouTubeShortsStateFromPrefs()
         loadBreakStateFromPrefs()
         loadFocusHistoryFromPrefs()
         loadIngestedWatchIdsFromPrefs()
@@ -2733,6 +2756,10 @@ class OpalRepository private constructor(private val context: Context) {
         _snoozedDurations.value = durations
 
         breakFromInAppSource[packageName] = fromInAppSimulation
+        if (packageName == YOUTUBE_PACKAGE_NAME) {
+            youtubeDayPassUnlockedAtMs = now
+            youtubeResumeAutoBackCount = 0
+        }
 
         val unlockCounts = _appDailyUnlockCounts.value.toMutableMap()
         unlockCounts[packageName] = (unlockCounts[packageName] ?: 0) + 1
@@ -2874,16 +2901,19 @@ class OpalRepository private constructor(private val context: Context) {
 
     private fun syncBreakExpiryWatchdog() {
         breakWatchdogJob?.cancel()
-        if (_snoozedApps.value.isEmpty()) {
+        val nowCheck = System.currentTimeMillis()
+        if (_snoozedApps.value.isEmpty() && !_youtubeShortsState.value.isUnlockedAt(nowCheck)) {
             breakWatchdogJob = null
             return
         }
         breakWatchdogJob = repositoryScope.launch {
             while (isActive) {
                 val active = _snoozedApps.value
-                if (active.isEmpty()) break
+                val shortsState = _youtubeShortsState.value
                 val now = System.currentTimeMillis()
-                val nextExpiry = active.values.minOrNull() ?: break
+                val nextAppExpiry = active.values.minOrNull()
+                val nextShortsExpiry = shortsState.unlockExpiryMillis.takeIf { it > 0L }
+                val nextExpiry = listOfNotNull(nextAppExpiry, nextShortsExpiry).minOrNull() ?: break
                 val remainingMs = nextExpiry - now
                 if (remainingMs <= 0L) {
                     checkExpiredBreaks(now)
@@ -2897,20 +2927,24 @@ class OpalRepository private constructor(private val context: Context) {
     }
 
     fun checkExpiredBreaks(nowMillis: Long = System.currentTimeMillis()): List<String> {
+        val shortsExpired = checkExpiredScrollPass(nowMillis)
         val currentSnoozes = _snoozedApps.value
-        if (currentSnoozes.isEmpty()) return emptyList()
-        val expiredPackages = currentSnoozes.entries
-            .filter { (_, expiry) -> nowMillis >= expiry }
-            .map { it.key }
-        if (expiredPackages.isEmpty()) return emptyList()
-
+        val expiredPackages = if (currentSnoozes.isEmpty()) {
+            emptyList()
+        } else {
+            currentSnoozes.entries
+                .filter { (_, expiry) -> nowMillis >= expiry }
+                .map { it.key }
+        }
         for (pkg in expiredPackages) {
             val fromInApp = breakFromInAppSource[pkg] ?: false
             handleUnlockExpired(pkg, fromInApp, nowMillis)
         }
-        if (_snoozedApps.value.isEmpty()) {
-            breakWatchdogJob?.cancel()
-            breakWatchdogJob = null
+        if (shortsExpired || expiredPackages.isNotEmpty()) {
+            if (_snoozedApps.value.isEmpty() && !_youtubeShortsState.value.isUnlockedAt(nowMillis)) {
+                breakWatchdogJob?.cancel()
+                breakWatchdogJob = null
+            }
         }
         return expiredPackages
     }
@@ -3194,6 +3228,17 @@ class OpalRepository private constructor(private val context: Context) {
             emergencyOverridesUsedToday = 0
         )
         _focusProgress.value = updated
+        val currentShorts = _youtubeShortsState.value
+        if (currentShorts.lastResetDateKey != todayKey ||
+            currentShorts.scrollPassesRemaining != DEFAULT_DAILY_SCROLL_PASSES
+        ) {
+            val resetShorts = currentShorts.copy(
+                scrollPassesRemaining = DEFAULT_DAILY_SCROLL_PASSES,
+                lastResetDateKey = todayKey
+            )
+            _youtubeShortsState.value = resetShorts
+            saveYouTubeShortsStateToPrefs(resetShorts)
+        }
         _appDailyUnlockCounts.value = emptyMap()
         _appUnlockCooldowns.value = emptyMap()
         lastShieldTriggerEventMillis.clear()
@@ -3688,6 +3733,195 @@ class OpalRepository private constructor(private val context: Context) {
                 .apply()
         } catch (_: Exception) {
         }
+    }
+
+    private fun loadYouTubeShortsStateFromPrefs(nowMillis: Long = System.currentTimeMillis()) {
+        try {
+            val prefs = context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+            val todayKey = currentLocalDateKey(nowMillis)
+            val enabled = prefs.getBoolean("yt_shorts_shield_enabled", true)
+            val storedDateKey = prefs.getString("yt_shorts_reset_date_key", todayKey) ?: todayKey
+            val passes = if (storedDateKey == todayKey) {
+                prefs.getInt("yt_shorts_scroll_passes_remaining", DEFAULT_DAILY_SCROLL_PASSES)
+                    .coerceIn(0, DEFAULT_DAILY_SCROLL_PASSES)
+            } else {
+                DEFAULT_DAILY_SCROLL_PASSES
+            }
+            val rawExpiry = prefs.getLong("yt_shorts_unlock_expiry_ms", 0L)
+            val rawDuration = prefs.getLong("yt_shorts_unlock_duration_ms", 0L)
+            val stillUnlocked = rawExpiry > nowMillis
+            val loaded = YouTubeShortsState(
+                isEnabled = enabled,
+                scrollPassesRemaining = passes,
+                unlockExpiryMillis = if (stillUnlocked) rawExpiry else 0L,
+                unlockDurationMillis = if (stillUnlocked) rawDuration else 0L,
+                lastResetDateKey = todayKey
+            )
+            _youtubeShortsState.value = loaded
+            if (storedDateKey != todayKey || (!stillUnlocked && rawExpiry > 0L)) {
+                saveYouTubeShortsStateToPrefs(loaded)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveYouTubeShortsStateToPrefs(state: YouTubeShortsState) {
+        try {
+            context.getSharedPreferences("apex_focus_progress_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("yt_shorts_shield_enabled", state.isEnabled)
+                .putInt("yt_shorts_scroll_passes_remaining", state.scrollPassesRemaining)
+                .putLong("yt_shorts_unlock_expiry_ms", state.unlockExpiryMillis)
+                .putLong("yt_shorts_unlock_duration_ms", state.unlockDurationMillis)
+                .putString("yt_shorts_reset_date_key", state.lastResetDateKey)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setYouTubeShortsShieldEnabled(enabled: Boolean) {
+        val updated = _youtubeShortsState.value.copy(isEnabled = enabled)
+        _youtubeShortsState.value = updated
+        saveYouTubeShortsStateToPrefs(updated)
+    }
+
+    fun disableYouTubeShortsShieldViaMathStudy(
+        questionId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        ensureDailyRollover(nowMillis)
+        setYouTubeShortsShieldEnabled(false)
+        if (questionId.isNotBlank()) {
+            MathQuestionBankRepository.getInstance(context).markQuestionSolved(questionId)
+        }
+        val cleanQuestionId = questionId.trim().ifEmpty { "MATH" }
+        recordUnlockReasonLog(
+            packageName = YOUTUBE_PACKAGE_NAME,
+            reason = "Solved Class 10 Maths for Shorts Shield ($cleanQuestionId)",
+            durationMinutes = 0,
+            nowMillis = nowMillis
+        )
+        val currentProgress = _focusProgress.value
+        val updatedProgress = currentProgress.copy(
+            mathChallengesSolvedTotal = currentProgress.mathChallengesSolvedTotal + 1
+        )
+        _focusProgress.value = updatedProgress
+        saveFocusProgressToPrefs(updatedProgress, nowMillis)
+
+        awardFocusPoints(
+            points = MATH_STUDY_SOLVE_BONUS_POINTS,
+            reason = "Maths Study Shield Solved ($cleanQuestionId)",
+            category = "STUDY",
+            nowMillis = nowMillis
+        )
+        return true
+    }
+
+    fun isYouTubeShortsPausedByOverride(): Boolean {
+        return isAppUnlockBypassed(YOUTUBE_PACKAGE_NAME)
+    }
+
+    fun shouldBlockYouTubeShortsNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        ensureDailyRollover(nowMillis)
+        val state = _youtubeShortsState.value
+        if (!state.isEnabled) return false
+        if (isYouTubeShortsPausedByOverride()) return false
+        if (state.isUnlockedAt(nowMillis)) return false
+        return true
+    }
+
+    fun grantScrollPass(
+        minutes: Int,
+        reason: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        ensureDailyRollover(nowMillis)
+        val current = _youtubeShortsState.value
+        if (current.scrollPassesRemaining <= 0) return false
+        val clampedMinutes = minutes.coerceIn(SCROLL_PASS_MIN_MINUTES, SCROLL_PASS_MAX_MINUTES)
+        val durationMillis = clampedMinutes * 60_000L
+        val updated = current.copy(
+            scrollPassesRemaining = (current.scrollPassesRemaining - 1).coerceAtLeast(0),
+            unlockExpiryMillis = nowMillis + durationMillis,
+            unlockDurationMillis = durationMillis,
+            lastResetDateKey = currentLocalDateKey(nowMillis)
+        )
+        _youtubeShortsState.value = updated
+        saveYouTubeShortsStateToPrefs(updated)
+        youtubeDayPassUnlockedAtMs = 0L
+        youtubeResumeAutoBackCount = 0
+        recordUnlockReasonLog(
+            packageName = YOUTUBE_PACKAGE_NAME,
+            reason = "Scroll Pass: ${reason.trim().ifEmpty { "Quick break" }}",
+            durationMinutes = clampedMinutes,
+            nowMillis = nowMillis
+        )
+        syncBreakExpiryWatchdog()
+        try {
+            OreoCompat.startForegroundServiceCompat(
+                context,
+                Intent(context, OpalBlockerService::class.java)
+            )
+        } catch (_: Exception) {
+        }
+        return true
+    }
+
+    fun checkExpiredScrollPass(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val current = _youtubeShortsState.value
+        if (current.unlockExpiryMillis <= 0L || nowMillis < current.unlockExpiryMillis) {
+            return false
+        }
+        val expiredState = current.copy(
+            unlockExpiryMillis = 0L,
+            unlockDurationMillis = 0L
+        )
+        _youtubeShortsState.value = expiredState
+        saveYouTubeShortsStateToPrefs(expiredState)
+        if (isCurrentlyOnYouTubeShorts &&
+            expiredState.isEnabled &&
+            !isYouTubeShortsPausedByOverride()
+        ) {
+            _launchShortsGateEvent.tryEmit(Unit)
+        }
+        return true
+    }
+
+    fun onYouTubeShortsDetected(nowMillis: Long = System.currentTimeMillis()): ShortsResumeAction? {
+        isCurrentlyOnYouTubeShorts = true
+        checkExpiredScrollPass(nowMillis)
+        if (!shouldBlockYouTubeShortsNow(nowMillis)) {
+            return null
+        }
+        val action = evaluateShortsResumeAction(
+            nowMillis = nowMillis,
+            dayPassUnlockAtMillis = youtubeDayPassUnlockedAtMs,
+            autoBackAttempts = youtubeResumeAutoBackCount
+        )
+        if (action == ShortsResumeAction.AUTO_BACK) {
+            youtubeResumeAutoBackCount += 1
+        }
+        return action
+    }
+
+    fun onYouTubeShortsLeft() {
+        isCurrentlyOnYouTubeShorts = false
+    }
+
+    fun clearYouTubeShortsSessionTracking() {
+        isCurrentlyOnYouTubeShorts = false
+        youtubeDayPassUnlockedAtMs = 0L
+        youtubeResumeAutoBackCount = 0
+    }
+
+    fun recordShortsResisted() {
+        isCurrentlyOnYouTubeShorts = false
+        recordTemptationResisted(appName = "YouTube Shorts")
+    }
+
+    fun requestYouTubeShortsExitBack() {
+        isCurrentlyOnYouTubeShorts = false
+        _exitShortsBackEvent.tryEmit(Unit)
     }
 
     private fun createDefaultRoutines(): List<Routine> {

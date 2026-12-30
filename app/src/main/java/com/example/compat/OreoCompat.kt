@@ -23,7 +23,8 @@ data class SystemPermissionsStatus(
     val isAccessibilityEnabled: Boolean,
     val hasNotificationPermission: Boolean,
     val hasPhoneStatePermission: Boolean = false,
-    val hasNotificationListenerPermission: Boolean = false
+    val hasNotificationListenerPermission: Boolean = false,
+    val hasCameraPermission: Boolean = false
 ) {
     val isFullyConfigured: Boolean
         get() = hasUsageStatsPermission && hasOverlayPermission && isAccessibilityEnabled
@@ -73,6 +74,11 @@ object OreoCompat {
             Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
 
+        val hasCamera = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
         val hasNotifListener = isNotificationListenerEnabled(context)
 
         return SystemPermissionsStatus(
@@ -81,7 +87,8 @@ object OreoCompat {
             isAccessibilityEnabled = hasAccessibility,
             hasNotificationPermission = hasNotifPerm,
             hasPhoneStatePermission = hasPhoneState,
-            hasNotificationListenerPermission = hasNotifListener
+            hasNotificationListenerPermission = hasNotifListener,
+            hasCameraPermission = hasCamera
         )
     }
 

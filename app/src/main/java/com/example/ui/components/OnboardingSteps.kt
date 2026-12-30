@@ -37,12 +37,15 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -52,6 +55,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -86,7 +91,10 @@ import com.example.compat.OreoCompat
 import com.example.compat.SystemPermissionsStatus
 import com.example.model.AppCategory
 import com.example.model.AppItem
+import com.example.model.DEFAULT_DAILY_SCROLL_PASSES
 import com.example.model.WEEKLY_BUDGET_PRESETS_MINUTES
+import com.example.model.YouTubeShortsState
+import com.example.model.formatBirthDateDisplay
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmberSoft
 import com.example.ui.theme.AccentTeal
@@ -105,6 +113,7 @@ import com.example.ui.theme.OpalActiveBorderBrush
 import com.example.ui.theme.OpalGlassCard
 import com.example.ui.theme.OpalGlassCardElevated
 import com.example.ui.theme.OpalSpecularBorderBrush
+import com.example.ui.theme.OpalViolet
 import com.example.ui.theme.PrecisionMono
 
 @Composable
@@ -208,7 +217,7 @@ internal fun OnboardingWelcomeStep() {
         }
 
         Text(
-            text = "Flowstate gently blocks distracting apps, tracks accurate screen time locally, and builds lasting focus habits without clutter.",
+            text = "Flowstate blocks distracting apps and YouTube Shorts, runs deep focus sessions with evolving gems, and keeps your screen-time data private on device.",
             color = MonoSilver,
             fontSize = 14.sp,
             lineHeight = 20.sp,
@@ -217,18 +226,18 @@ internal fun OnboardingWelcomeStep() {
 
         OnboardingPromiseRow(
             icon = Icons.Default.Shield,
-            title = "Intentional App Shield",
-            subtitle = "Pause distracting launches with breathing shields, timed breaks, and deep focus lockdowns."
+            title = "App & Shorts Shields",
+            subtitle = "Pause distracting apps and YouTube Shorts while regular YouTube stays open, with Day & Scroll Passes when you need a break."
         )
         OnboardingPromiseRow(
-            icon = Icons.Default.BarChart,
-            title = "Local-First Screen Time",
-            subtitle = "Your app usage, routines, and daily logs stay private on your device by default."
+            icon = Icons.Default.Timer,
+            title = "Focus Timer, Lockdown & Gems",
+            subtitle = "Earn points to evolve 18 Focus Gems, capture rare asteroids, and claim an annual +1,000 birthday bonus."
         )
         OnboardingPromiseRow(
             icon = Icons.Default.Bolt,
-            title = "Battery-Smart Engine",
-            subtitle = "Zero background polling when your screen turns off—built to run quietly all day."
+            title = "Private & Battery-Smart",
+            subtitle = "Local-first tracking with optional cloud backup, home widgets, Wear OS sync, and zero polling when the screen is off."
         )
     }
 }
@@ -287,28 +296,36 @@ private fun OnboardingPromiseRow(
 @Composable
 internal fun OnboardingPermissionsStep(
     permissionsStatus: SystemPermissionsStatus,
-    onRequestNotifications: (String) -> Unit
+    onRequestRuntimePermission: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var showOptionalWhatsApp by remember { mutableStateOf(false) }
 
-    val essentialGrantedCount = listOf(
+    val coreGrantedCount = listOf(
+        permissionsStatus.hasUsageStatsPermission,
+        permissionsStatus.hasOverlayPermission,
+        permissionsStatus.isAccessibilityEnabled
+    ).count { it }
+    val allGrantedCount = listOf(
         permissionsStatus.hasUsageStatsPermission,
         permissionsStatus.hasOverlayPermission,
         permissionsStatus.isAccessibilityEnabled,
-        permissionsStatus.hasNotificationPermission
+        permissionsStatus.hasNotificationPermission,
+        permissionsStatus.hasPhoneStatePermission,
+        permissionsStatus.hasNotificationListenerPermission,
+        permissionsStatus.hasCameraPermission
     ).count { it }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .testTag("onboarding_permissions_step"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Readiness Progress Header Card
         OpalGlassSurface(
             elevated = true,
-            highlighted = essentialGrantedCount == 4,
+            highlighted = coreGrantedCount == 3,
             shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -320,7 +337,7 @@ internal fun OnboardingPermissionsStep(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ESSENTIAL PERMISSIONS",
+                            text = "ALL PERMISSIONS",
                             color = AccentTeal,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
@@ -329,24 +346,24 @@ internal fun OnboardingPermissionsStep(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "One-Tap Device Setup",
+                            text = "Why Flowstate Needs Each",
                             color = MonoPureWhite,
-                            fontSize = 21.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = BrandDisplay
                         )
                     }
                     Surface(
-                        color = if (essentialGrantedCount == 4) AccentTealSoft else OpalGlassCardElevated,
+                        color = if (coreGrantedCount == 3) AccentTealSoft else OpalGlassCardElevated,
                         shape = RoundedCornerShape(9.dp),
                         border = BorderStroke(
                             0.65.dp,
-                            if (essentialGrantedCount == 4) AccentTeal else MonoBorderHairline
+                            if (coreGrantedCount == 3) AccentTeal else MonoBorderHairline
                         )
                     ) {
                         Text(
-                            text = "$essentialGrantedCount OF 4 READY",
-                            color = if (essentialGrantedCount == 4) AccentTeal else MonoPureWhite,
+                            text = "$allGrantedCount / 7 ON",
+                            color = if (coreGrantedCount == 3) AccentTeal else MonoPureWhite,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = PrecisionMono,
@@ -358,7 +375,7 @@ internal fun OnboardingPermissionsStep(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Tap any item below to grant access in Android Settings. Status updates automatically when you return.",
+                    text = "Core permissions ($coreGrantedCount of 3 ready) keep shields working. Recommended and optional ones unlock call safety, WhatsApp auto-unlock, and math photo checks.",
                     color = MonoSilver,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -368,7 +385,7 @@ internal fun OnboardingPermissionsStep(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 LinearProgressIndicator(
-                    progress = { essentialGrantedCount.toFloat() / 4f },
+                    progress = { allGrantedCount.toFloat() / 7f },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(5.dp)
@@ -379,152 +396,148 @@ internal fun OnboardingPermissionsStep(
             }
         }
 
-        // Combined Permissions Checklist Card
-        OpalGlassSurface(
-            shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ChecklistPermissionRow(
-                    icon = Icons.Default.BarChart,
-                    title = "Usage Access Telemetry",
-                    description = "Tracks daily app screen time & opens locally.",
-                    granted = permissionsStatus.hasUsageStatsPermission,
-                    actionLabel = "Settings",
-                    testTag = "onboarding_grant_usage_button",
-                    onClick = {
-                        try {
-                            context.startActivity(OreoCompat.getUsageAccessSettingsIntent())
-                        } catch (_: Exception) {
-                        }
+        // Core Required Permissions (3)
+        PermissionGroupCard(groupLabel = "REQUIRED • CORE PROTECTION") {
+            ChecklistPermissionRow(
+                icon = Icons.Default.BarChart,
+                title = "Usage Access",
+                description = "Reads daily and weekly app time locally to track your screen-time budgets and app limits.",
+                granted = permissionsStatus.hasUsageStatsPermission,
+                actionLabel = "Settings",
+                testTag = "onboarding_grant_usage_button",
+                onClick = {
+                    try {
+                        context.startActivity(OreoCompat.getUsageAccessSettingsIntent())
+                    } catch (_: Exception) {
                     }
-                )
+                }
+            )
 
-                ChecklistPermissionRow(
-                    icon = Icons.Default.Layers,
-                    title = "Display Over Other Apps",
-                    description = "Shows breathing shield & break timer over blocked apps.",
-                    granted = permissionsStatus.hasOverlayPermission,
-                    actionLabel = "Overlay",
-                    testTag = "onboarding_grant_overlay_button",
-                    onClick = {
-                        try {
-                            context.startActivity(
-                                OreoCompat.getOverlaySettingsIntent(context.packageName)
-                            )
-                        } catch (_: Exception) {
-                        }
+            ChecklistPermissionRow(
+                icon = Icons.Default.Layers,
+                title = "Display Over Other Apps",
+                description = "Lets the breathing Focus Shield and YouTube Shorts Scroll Gate appear over distracting apps.",
+                granted = permissionsStatus.hasOverlayPermission,
+                actionLabel = "Overlay",
+                testTag = "onboarding_grant_overlay_button",
+                onClick = {
+                    try {
+                        context.startActivity(
+                            OreoCompat.getOverlaySettingsIntent(context.packageName)
+                        )
+                    } catch (_: Exception) {
                     }
-                )
+                }
+            )
 
-                ChecklistPermissionRow(
-                    icon = Icons.Default.AccessibilityNew,
-                    title = "Accessibility Shield",
-                    description = "Detects distracting app launches instantly with zero lag.",
-                    granted = permissionsStatus.isAccessibilityEnabled,
-                    actionLabel = "Service",
-                    testTag = "onboarding_grant_accessibility_button",
-                    onClick = {
-                        try {
-                            context.startActivity(OreoCompat.getAccessibilitySettingsIntent())
-                        } catch (_: Exception) {
-                        }
+            ChecklistPermissionRow(
+                icon = Icons.Default.AccessibilityNew,
+                title = "Accessibility Service",
+                description = "Detects when a blocked app or YouTube Shorts opens so shields trigger immediately while regular YouTube stays open.",
+                granted = permissionsStatus.isAccessibilityEnabled,
+                actionLabel = "Service",
+                testTag = "onboarding_grant_accessibility_button",
+                onClick = {
+                    try {
+                        context.startActivity(OreoCompat.getAccessibilitySettingsIntent())
+                    } catch (_: Exception) {
                     }
-                )
-
-                ChecklistPermissionRow(
-                    icon = Icons.Default.NotificationsActive,
-                    title = "Goal & Focus Alerts",
-                    description = "Sends 80% / 100% weekly budget alerts & session controls.",
-                    granted = permissionsStatus.hasNotificationPermission,
-                    actionLabel = "Allow",
-                    testTag = "onboarding_request_notifications_button",
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            !permissionsStatus.hasNotificationPermission
-                        ) {
-                            onRequestNotifications(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }
-                )
-            }
+                }
+            )
         }
 
-        // Collapsible Optional WhatsApp Lockdown Listener
-        OpalGlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showOptionalWhatsApp = !showOptionalWhatsApp },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "OPTIONAL • WHATSAPP AUTO-UNLOCK",
-                            color = MonoMuted,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = PrecisionMono,
-                            letterSpacing = 0.8.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (permissionsStatus.hasNotificationListenerPermission) {
-                                "Notification Listener Enabled"
-                            } else {
-                                "Pause lockdown on incoming WhatsApp"
-                            },
-                            color = MonoPureWhite,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = EditorialSans
-                        )
+        // Recommended Permissions (2)
+        PermissionGroupCard(groupLabel = "RECOMMENDED • ALERTS & CALL SAFETY") {
+            ChecklistPermissionRow(
+                icon = Icons.Default.NotificationsActive,
+                title = "Notifications",
+                description = "Shows focus timer updates, 80% / 100% screen-time alerts, and your annual birthday wish.",
+                granted = permissionsStatus.hasNotificationPermission,
+                actionLabel = "Allow",
+                testTag = "onboarding_request_notifications_button",
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !permissionsStatus.hasNotificationPermission
+                    ) {
+                        onRequestRuntimePermission(Manifest.permission.POST_NOTIFICATIONS)
                     }
-                    Icon(
-                        imageVector = if (showOptionalWhatsApp) {
-                            Icons.Default.KeyboardArrowUp
-                        } else {
-                            Icons.Default.KeyboardArrowDown
-                        },
-                        contentDescription = "Toggle optional WhatsApp permission",
-                        tint = MonoSilver,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
+            )
 
-                AnimatedVisibility(
-                    visible = showOptionalWhatsApp,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    Column(modifier = Modifier.padding(top = 10.dp)) {
-                        ChecklistPermissionRow(
-                            icon = Icons.Default.NotificationsActive,
-                            title = "Notification Access",
-                            description = "Only inspects incoming WhatsApp alerts during active Lockdown.",
-                            granted = permissionsStatus.hasNotificationListenerPermission,
-                            actionLabel = "Access",
-                            testTag = "onboarding_grant_notif_listener_button",
-                            onClick = {
-                                try {
-                                    context.startActivity(
-                                        OreoCompat.getNotificationListenerSettingsIntent()
-                                    )
-                                } catch (_: Exception) {
-                                }
-                            }
-                        )
+            ChecklistPermissionRow(
+                icon = Icons.Default.PhoneInTalk,
+                title = "Phone State",
+                description = "Detects incoming phone calls so Lockdown Mode unlocks automatically when someone calls you.",
+                granted = permissionsStatus.hasPhoneStatePermission,
+                actionLabel = "Allow",
+                testTag = "onboarding_request_phone_state_button",
+                onClick = {
+                    if (!permissionsStatus.hasPhoneStatePermission) {
+                        onRequestRuntimePermission(Manifest.permission.READ_PHONE_STATE)
                     }
                 }
-            }
+            )
+        }
+
+        // Optional Permissions (2)
+        PermissionGroupCard(groupLabel = "OPTIONAL • WHATSAPP & MATH CHECK") {
+            ChecklistPermissionRow(
+                icon = Icons.Default.NotificationsActive,
+                title = "Notification Access",
+                description = "Unlocks Lockdown Mode automatically when a WhatsApp message arrives (only checked during Lockdown).",
+                granted = permissionsStatus.hasNotificationListenerPermission,
+                actionLabel = "Access",
+                testTag = "onboarding_grant_notif_listener_button",
+                onClick = {
+                    try {
+                        context.startActivity(
+                            OreoCompat.getNotificationListenerSettingsIntent()
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+            )
+
+            ChecklistPermissionRow(
+                icon = Icons.Default.CameraAlt,
+                title = "Camera",
+                description = "Lets you snap a photo of handwritten math steps for the Study Shield math check when turning shields off. You can also use Gallery instead.",
+                granted = permissionsStatus.hasCameraPermission,
+                actionLabel = "Allow",
+                testTag = "onboarding_request_camera_button",
+                onClick = {
+                    if (!permissionsStatus.hasCameraPermission) {
+                        onRequestRuntimePermission(Manifest.permission.CAMERA)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionGroupCard(
+    groupLabel: String,
+    content: @Composable () -> Unit
+) {
+    OpalGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = groupLabel,
+                color = MonoMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = PrecisionMono,
+                letterSpacing = 0.85.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            content()
         }
     }
 }
@@ -579,6 +592,7 @@ private fun ChecklistPermissionRow(
                 fontWeight = FontWeight.Bold,
                 fontFamily = EditorialSans
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 color = MonoSilver,
@@ -642,7 +656,10 @@ private enum class OnboardingAppFilter(val label: String) {
 @Composable
 internal fun OnboardingAppPickerStep(
     apps: List<AppItem>,
-    onToggleAppBlocked: (String) -> Unit
+    youtubeShortsState: YouTubeShortsState,
+    onToggleYouTubeShortsShield: (Boolean) -> Unit,
+    onToggleAppBlocked: (String) -> Unit,
+    isInitialSetup: Boolean = true
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(OnboardingAppFilter.SUGGESTED) }
@@ -768,6 +785,75 @@ internal fun OnboardingAppPickerStep(
                         )
                     }
                 }
+            }
+        }
+
+        // Compact YouTube Shorts Scroll Gate Toggle (user chooses ON/OFF during setup)
+        OpalGlassSurface(
+            shape = RoundedCornerShape(18.dp),
+            highlighted = youtubeShortsState.isEnabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("onboarding_youtube_shorts_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleYouTubeShortsShield(!youtubeShortsState.isEnabled) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (youtubeShortsState.isEnabled) AccentAmberSoft else OpalGlassCardElevated)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayCircleOutline,
+                        contentDescription = "YouTube Shorts Scroll Gate",
+                        tint = if (youtubeShortsState.isEnabled) AccentAmber else MonoMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "YouTube Shorts Scroll Gate",
+                        color = MonoPureWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
+                    Text(
+                        text = when {
+                            youtubeShortsState.isEnabled && isInitialSetup ->
+                                "ON • Blocks Shorts only ($DEFAULT_DAILY_SCROLL_PASSES passes/day); regular YouTube stays open. Your choice."
+                            youtubeShortsState.isEnabled ->
+                                "ON • Setup already completed. Turning off opens the Study Shield math check."
+                            else ->
+                                "OFF • Shorts won't be blocked. You can turn this on now or anytime in Shield."
+                        },
+                        color = MonoSilver,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontFamily = EditorialSans
+                    )
+                }
+                Switch(
+                    checked = youtubeShortsState.isEnabled,
+                    onCheckedChange = onToggleYouTubeShortsShield,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MonoPureBlack,
+                        checkedTrackColor = AccentAmber,
+                        uncheckedThumbColor = MonoSilver,
+                        uncheckedTrackColor = OpalGlassCardElevated
+                    ),
+                    modifier = Modifier.testTag("onboarding_youtube_shorts_switch")
+                )
             }
         }
 
@@ -998,6 +1084,10 @@ internal fun OnboardingGoalBackupStep(
     selectedWeeklyMinutes: Int,
     onSelectWeeklyMinutes: (Int) -> Unit,
     blockedCount: Int,
+    isYouTubeShortsEnabled: Boolean,
+    birthDateIso: String,
+    isBirthDateLocked: Boolean,
+    onOpenBirthdayPicker: () -> Unit,
     authStatusMessage: String?,
     onAuthStatusMessage: (String) -> Unit
 ) {
@@ -1190,12 +1280,113 @@ internal fun OnboardingGoalBackupStep(
                     fontFamily = EditorialSans
                 )
                 Text(
-                    text = "$blockedCount APPS",
-                    color = AccentTeal,
-                    fontSize = 11.sp,
+                    text = if (isYouTubeShortsEnabled) {
+                        "$blockedCount APPS • SHORTS ON"
+                    } else {
+                        "$blockedCount APPS • SHORTS OFF"
+                    },
+                    color = if (isYouTubeShortsEnabled) AccentTeal else MonoSilver,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = PrecisionMono
                 )
+            }
+        }
+
+        // Optional Birthday Setup Card (reuses BirthdayDateSheetDialog)
+        OpalGlassSurface(
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("onboarding_birthday_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AccentAmberSoft)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cake,
+                        contentDescription = "Birthday Bonus",
+                        tint = AccentAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Optional Birthday (+1,000 pts/yr)",
+                        color = MonoPureWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = EditorialSans
+                    )
+                    Text(
+                        text = if (birthDateIso.isNotBlank()) {
+                            "Saved: ${formatBirthDateDisplay(birthDateIso)} • Bonus stays separate from Focus Gems."
+                        } else {
+                            "Get a birthday wish and +1,000 bonus points each year, separate from Focus Gems."
+                        },
+                        color = MonoSilver,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = EditorialSans
+                    )
+                }
+
+                if (isBirthDateLocked && birthDateIso.isNotBlank()) {
+                    Surface(
+                        color = AccentTealSoft,
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(0.65.dp, AccentTeal)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = "Birthday locked",
+                                tint = AccentTeal,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "SAVED",
+                                color = AccentTeal,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = PrecisionMono
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = MonoPureWhite,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable { onOpenBirthdayPicker() }
+                            .testTag("onboarding_set_birthday_button")
+                    ) {
+                        Text(
+                            text = "SET DATE",
+                            color = MonoPureBlack,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = PrecisionMono,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
             }
         }
 
