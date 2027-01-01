@@ -182,6 +182,7 @@ class YouTubeShortsShieldTest {
     fun viewModel_disablingShortsShield_requiresStudyShieldMathWithoutOverrideOrScrollPass() {
         val app = RuntimeEnvironment.getApplication()
         val repo = OpalRepository.getInstance(app)
+        repo.completeOnboarding()
         repo.setYouTubeShortsShieldEnabled(true)
         val viewModel = OpalViewModel(app)
 
@@ -211,6 +212,59 @@ class YouTubeShortsShieldTest {
         viewModel.requestToggleYouTubeShortsShield(true)
         assertNull(viewModel.shieldStudyChallenge.value)
         assertTrue(repo.youtubeShortsState.value.isEnabled)
+    }
+
+    @Test
+    fun viewModel_firstTimeSetup_allowsFreeToggleWithoutMathPopup() {
+        val app = RuntimeEnvironment.getApplication()
+        OpalRepository.resetForTests()
+        // Simulate fresh install state inside SharedPreferences
+        app.getSharedPreferences("apex_onboarding_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        app.getSharedPreferences("apex_app_shield_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        app.getSharedPreferences("apex_focus_progress_prefs", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        try {
+            val repo = OpalRepository.getInstance(app)
+            assertFalse(repo.onboardingState.value.hasCompletedOnboarding)
+            assertTrue(repo.isOnboardingDialogOpen.value)
+            assertTrue(repo.youtubeShortsState.value.isEnabled)
+
+            // Fresh apps must start unblocked until explicitly chosen
+            assertTrue(repo.apps.value.none { it.isBlocked })
+
+            val viewModel = OpalViewModel(app)
+
+            // Toggling Shorts Scroll Gate OFF during first-time setup never opens math check
+            viewModel.requestToggleYouTubeShortsShield(false)
+            assertNull(viewModel.shieldStudyChallenge.value)
+            assertFalse(repo.youtubeShortsState.value.isEnabled)
+
+            // Turning Shorts Scroll Gate back ON works instantly too
+            viewModel.requestToggleYouTubeShortsShield(true)
+            assertNull(viewModel.shieldStudyChallenge.value)
+            assertTrue(repo.youtubeShortsState.value.isEnabled)
+
+            // Toggling an app shield ON and back OFF during first-time setup never opens math check
+            val anyApp = repo.apps.value.firstOrNull()
+            if (anyApp != null) {
+                viewModel.requestToggleAppBlocked(anyApp.packageName)
+                assertTrue(repo.apps.value.first { it.packageName == anyApp.packageName }.isBlocked)
+                viewModel.requestToggleAppBlocked(anyApp.packageName)
+                assertNull(viewModel.shieldStudyChallenge.value)
+                assertFalse(repo.apps.value.first { it.packageName == anyApp.packageName }.isBlocked)
+            }
+
+            // Once first-time setup completes, math check immediately protects turning Shorts OFF
+            viewModel.completeOnboarding(1680)
+            viewModel.requestToggleYouTubeShortsShield(false)
+            assertNotNull(viewModel.shieldStudyChallenge.value)
+            assertTrue(viewModel.shieldStudyChallenge.value!!.isYouTubeShortsTarget)
+        } finally {
+            OpalRepository.resetForTests()
+        }
     }
 
     @Test

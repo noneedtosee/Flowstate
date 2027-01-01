@@ -675,19 +675,21 @@ fun MainScreen(
         )
     }
 
-    // Class 10 CBSE Maths Verification & Emergency Override Dialog when turning a shield OFF
-    shieldStudyChallenge?.let { activeChallenge ->
-        StudyShieldChallengeDialog(
-            challenge = activeChallenge,
-            isPowerSaveMode = isPowerSaveMode,
-            onAttachPhotos = { uris -> viewModel.attachChallengePhotos(uris) },
-            onRemovePhoto = { uri -> viewModel.removeChallengePhoto(uri) },
-            onSwapQuestion = { viewModel.swapChallengeQuestion() },
-            onSubmitSolution = { viewModel.submitMathSolutionForVerification() },
-            onUseDayPassInstead = { viewModel.useDailyBreakPassInsteadOfShieldOff() },
-            onEmergencyOverride = { reason -> viewModel.confirmEmergencyShieldOverride(reason) },
-            onDismiss = { viewModel.dismissShieldStudyChallenge() }
-        )
+    // Class 10 CBSE Maths Verification & Emergency Override Dialog when turning a shield OFF (never during first-time setup)
+    if (!(isOnboardingDialogOpen && !onboardingState.hasCompletedOnboarding)) {
+        shieldStudyChallenge?.let { activeChallenge ->
+            StudyShieldChallengeDialog(
+                challenge = activeChallenge,
+                isPowerSaveMode = isPowerSaveMode,
+                onAttachPhotos = { uris -> viewModel.attachChallengePhotos(uris) },
+                onRemovePhoto = { uri -> viewModel.removeChallengePhoto(uri) },
+                onSwapQuestion = { viewModel.swapChallengeQuestion() },
+                onSubmitSolution = { viewModel.submitMathSolutionForVerification() },
+                onUseDayPassInstead = { viewModel.useDailyBreakPassInsteadOfShieldOff() },
+                onEmergencyOverride = { reason -> viewModel.confirmEmergencyShieldOverride(reason) },
+                onDismiss = { viewModel.dismissShieldStudyChallenge() }
+            )
+        }
     }
 
     // Full-Screen App Blocker Dialog

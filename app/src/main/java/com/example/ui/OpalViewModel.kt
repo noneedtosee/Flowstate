@@ -182,10 +182,14 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
         repository.toggleAppBlocked(packageName)
     }
 
+    private fun isInitialSetupActive(): Boolean {
+        return repository.isOnboardingDialogOpen.value && !repository.onboardingState.value.hasCompletedOnboarding
+    }
+
     fun requestToggleAppBlocked(packageName: String) {
         val targetApp = repository.apps.value.firstOrNull { it.packageName == packageName } ?: return
-        if (!targetApp.isBlocked) {
-            // Turning protection ON is always instant
+        if (!targetApp.isBlocked || isInitialSetupActive()) {
+            // Turning protection ON (or toggling during first-time setup) is always instant
             repository.toggleAppBlocked(packageName)
             return
         }
@@ -594,9 +598,9 @@ class OpalViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestToggleYouTubeShortsShield(enabled: Boolean) {
-        if (enabled) {
-            // Turning Shorts Shield ON is always instant
-            repository.setYouTubeShortsShieldEnabled(true)
+        if (enabled || isInitialSetupActive()) {
+            // Turning Shorts Shield ON (or toggling during first-time setup) is always instant
+            repository.setYouTubeShortsShieldEnabled(enabled)
             return
         }
         if (!repository.youtubeShortsState.value.isEnabled) return

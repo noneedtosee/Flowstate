@@ -508,7 +508,7 @@ class OpalRepository private constructor(private val context: Context) {
                     category = category,
                     usageMinutesToday = usageMins,
                     dailyLimitMinutes = userConfiguredLimits[pkg] ?: if (isDistracting) 30 else 60,
-                    isBlocked = userBlockedOverrides[pkg] ?: isDistracting,
+                    isBlocked = userBlockedOverrides[pkg] ?: false,
                     isDistracting = isDistracting,
                     isSystemApp = isSystem
                 )
@@ -1046,10 +1046,10 @@ class OpalRepository private constructor(private val context: Context) {
             userConfiguredLimits.putAll(customLimitBaseline)
 
             val restoredApps = _apps.value.map { app ->
-                val defaultBlocked = app.isDistracting
                 val defaultLimit = if (app.isDistracting) 30 else 60
-                // Never allow preset switching to silently unshield an already-protected app
-                val nextBlocked = app.isBlocked || (userBlockedOverrides[app.packageName] ?: defaultBlocked)
+                // Never allow preset switching to silently unshield an already-protected app,
+                // and never auto-block unchosen apps by default
+                val nextBlocked = app.isBlocked || (userBlockedOverrides[app.packageName] ?: false)
                 userBlockedOverrides[app.packageName] = nextBlocked
                 if (nextBlocked) {
                     unlockedShieldBypassPackages.remove(app.packageName)
